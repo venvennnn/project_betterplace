@@ -5,7 +5,8 @@
 .journey-map .city-map-root { min-height: 0; }
 .journey-place, .journey-waypoints { position: absolute; z-index: 4; background: rgba(255,255,255,.8); backdrop-filter: blur(14px); padding: .5rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-pill); box-shadow: 0 6px 20px #12161f16; }
 .journey-place { top: 1rem; right: 1rem; font-size: .75rem; font-weight: 600; }
-.journey-waypoints { bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; white-space: nowrap; max-width: calc(100% - 2rem); overflow-x: auto; gap: .25rem; padding: .25rem; }
+.journey-waypoint-dock { position: sticky; top: 100dvh; height: 0; z-index: 3; pointer-events: none; }
+.journey-waypoints { bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; white-space: nowrap; max-width: calc(100% - 2rem); overflow-x: auto; gap: .25rem; padding: .25rem; pointer-events: auto; }
 .journey-waypoints a { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-pill); }
 .journey-waypoints [aria-current] { background: var(--ink); color: white; }
 .journey-chapters { position: relative; z-index: 2; margin-top: calc(var(--journey-header) - 100dvh); pointer-events: none; }

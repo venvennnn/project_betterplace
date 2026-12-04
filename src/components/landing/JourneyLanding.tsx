@@ -288,6 +288,8 @@ export default function JourneyLanding() {
             selectedCellId={null} is3d={false} centre={[...CHAPTERS[0].centre]} zoom={CHAPTERS[0].zoom}
             interactive={interactive} showControls={false} onReady={setMap} journeyFeatures={journeyFeatures} />
           <div className="journey-place">{place ?? chapter.label}</div>
+        </div>
+        <div className="journey-waypoint-dock">
           <nav className="journey-waypoints" aria-label="Journey waypoints">
             {CHAPTERS.map((section, index) => <a href={`#chapter-${section.id}`} key={section.id}
               aria-current={active === index ? "location" : undefined} aria-label={section.label} title={section.label}>

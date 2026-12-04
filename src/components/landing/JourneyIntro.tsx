@@ -9,7 +9,7 @@ import { HOME_PRESETS } from "@/engine/homePresets";
 import { SCORING_SPECS } from "@/engine/scoring";
 import { invokeAiFeature } from "@/lib/ai/client";
 import type { LifeWeightsAiOutput } from "@/lib/ai/validator";
-import FitPreview, { type FitMapOverlay, type PreviewLayer } from "./FitPreview";
+import FitPreview, { type FitMapOverlay } from "./FitPreview";
 import "./journey-intro.css";
 
 const EXAMPLE = "Two school-age kids, parks nearby, and a quick walk to the train.";
@@ -49,7 +49,6 @@ export default function JourneyIntro({ region, onMapChange }: {
   const [applied, setApplied] = useState<LifeWeightsAiOutput | null>(null);
   const [clarifications, setClarifications] = useState<Clarification[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
-  const [layer, setLayer] = useState<PreviewLayer>("street");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const coverage = useMemo(() => new Set(ALL_NUMERIC_FEATURES.filter(key =>
@@ -143,7 +142,6 @@ export default function JourneyIntro({ region, onMapChange }: {
       ...draft,
       hardLimits: draft.hardLimits.filter(limit => coverage.has(limit.feature)),
     });
-    setLayer("fit");
     if (window.matchMedia("(max-width: 680px)").matches) {
       requestAnimationFrame(() => document.getElementById("fit-map")?.scrollIntoView({ block: "start" }));
     }
@@ -178,6 +176,7 @@ export default function JourneyIntro({ region, onMapChange }: {
           {PRESETS.map(preset => <button className="fit-chip" type="button" key={preset.id}
             onClick={() => choosePreset(preset.id)} disabled={busy}>{preset.label}</button>)}
         </div>
+        {!region?.cells.length && <p className="fit-note" role="status">{region === undefined ? "Loading neighbourhood data…" : "Neighbourhood data could not load."}</p>}
         {message && <p className="fit-note" role="status">{message}</p>}
         {!!draft?.followUps.length && <form className="fit-review" onSubmit={event => {
           event.preventDefault();
@@ -209,37 +208,37 @@ export default function JourneyIntro({ region, onMapChange }: {
           <button className="btn btn-primary btn-sm" disabled={!hasScoredWeight}>Show my fit <JourneyIcon kind="arrow" /></button>
         </form>}
       </div>
-      <FitPreview region={region} layer={layer} applied={applied} onLayerChange={setLayer} onMapChange={onMapChange} />
+      {applied && <FitPreview region={region} applied={applied} onMapChange={onMapChange} />}
     </section>
 
-    <section className="fit-explainer" aria-labelledby="fit-explainer-title" data-fit-reveal>
+    <div className="fit-guide" data-fit-reveal>
       <div className="fit-section-inner">
-        <p className="fit-kicker">How it works</p>
-        <h2 id="fit-explainer-title">AI that listens. An engine that counts.</h2>
-        <p className="fit-lead">Gemini translates what matters to you into priorities. The scoring engine uses those priorities to compare places using open data.</p>
-        <ol className="fit-steps">
-          {STEPS.map(([title, description], index) => <li key={title}>
-            <span className="fit-step-number" aria-hidden="true">{index + 1}</span>
-            <h3>{title}</h3><p>{description}</p>
-          </li>)}
-        </ol>
-        <p className="fit-callout">Fit scores use mapped features with a source and date. Gaps in coverage stay out of the score.</p>
-      </div>
-    </section>
+        <section className="fit-explainer" aria-labelledby="fit-explainer-title">
+          <p className="fit-kicker">How it works</p>
+          <h2 id="fit-explainer-title">AI that listens. An engine that counts.</h2>
+          <p className="fit-lead">Gemini translates what matters to you into priorities. The scoring engine uses those priorities to compare places using open data.</p>
+          <ol className="fit-steps">
+            {STEPS.map(([title, description], index) => <li key={title}>
+              <span className="fit-step-number" aria-hidden="true">{index + 1}</span>
+              <h3>{title}</h3><p>{description}</p>
+            </li>)}
+          </ol>
+          <p className="fit-callout">Fit scores use mapped features with a source and date. Gaps in coverage stay out of the score.</p>
+        </section>
 
-    <section className="fit-products" aria-labelledby="fit-products-title" data-fit-reveal>
-      <div className="fit-section-inner">
-        <p className="fit-kicker">One engine, four questions</p>
-        <h2 id="fit-products-title">Every question about where, answered the same honest way.</h2>
-        <div className="fit-products-grid">
-          {TOOLS.map(tool => <Link href={tool.href} key={tool.id} className={`fit-product fit-product-${tool.id}`}>
-            <span className="fit-product-label"><JourneyIcon kind={tool.icon} /> {tool.label}</span>
-            <h3>{tool.title}</h3>
-            <p>{tool.text}</p>
-            <span className="fit-product-open">Open {tool.label} <JourneyIcon kind="arrow" /></span>
-          </Link>)}
-        </div>
+        <section className="fit-products" aria-labelledby="fit-products-title">
+          <p className="fit-kicker">One engine, four questions</p>
+          <h2 id="fit-products-title">Every question about where, answered the same honest way.</h2>
+          <div className="fit-products-grid">
+            {TOOLS.map(tool => <Link href={tool.href} key={tool.id} className={`fit-product fit-product-${tool.id}`}>
+              <span className="fit-product-label"><JourneyIcon kind={tool.icon} /> {tool.label}</span>
+              <h3>{tool.title}</h3>
+              <p>{tool.text}</p>
+              <span className="fit-product-open"><span>Open {tool.label}</span> <JourneyIcon kind="arrow" /></span>
+            </Link>)}
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
   </div>;
 }

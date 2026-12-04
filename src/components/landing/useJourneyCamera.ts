@@ -54,7 +54,7 @@ export function useJourneyCamera(
       const padding = {
         left: !mobile && cardOnLeft ? horizontalInset : margin,
         right: !mobile && !cardOnLeft ? horizontalInset : margin,
-        bottom: mobile && cardBelow && !fitFocused ? verticalInset : 58,
+        bottom: mobile && fitFocused ? viewport.height * 0.72 : mobile && cardBelow ? verticalInset : 58,
         top: mobile && !cardBelow && !fitFocused ? verticalInset : margin,
       };
       const [lng, lat] = fallback.centre;
@@ -82,7 +82,7 @@ export function useJourneyCamera(
       const centres = chapters.map((section, index) => {
         const rect = section?.getBoundingClientRect();
         if (!rect) return Infinity;
-        // Hold the city camera through the three introductory sections.
+        // Hold the city camera until the end of the intro.
         return index === 0 ? rect.bottom - Math.min(rect.height / 2, window.innerHeight / 3) : rect.top + rect.height / 2;
       });
       const best = centres.reduce((closest, centre, index) =>

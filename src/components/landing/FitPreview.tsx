@@ -4,18 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { RegionCells } from "@/contracts";
 import ProvenanceTable from "@/components/ProvenanceTable";
 import { computeFit } from "@/engine/fit";
-import { scoreFeature } from "@/engine/scoring";
 import type { LifeWeightsAiOutput } from "@/lib/ai/validator";
-
-const LAYERS = {
-  street: "Street map",
-  clinics_800m: "Clinics",
-  schools_800m: "Schools",
-  parks_800m: "Parks",
-  rail_dist_m: "Rail access",
-  fit: "My fit",
-} as const;
-export type PreviewLayer = keyof typeof LAYERS;
 
 const NUMBER = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 
@@ -24,16 +13,14 @@ export interface FitMapOverlay {
   centre?: [number, number];
 }
 
-export default function FitPreview({ region, layer, applied, onLayerChange, onMapChange }: {
+export default function FitPreview({ region, applied, onMapChange }: {
   region?: RegionCells | null;
-  layer: PreviewLayer;
-  applied: LifeWeightsAiOutput | null;
-  onLayerChange: (layer: PreviewLayer) => void;
+  applied: LifeWeightsAiOutput;
   onMapChange: (overlay: FitMapOverlay) => void;
 }) {
-  const [selection, setSelection] = useState<{ id: string; criteria: LifeWeightsAiOutput | null } | null>(null);
+  const [selection, setSelection] = useState<{ id: string; criteria: LifeWeightsAiOutput } | null>(null);
   const fits = useMemo(() => {
-    if (!region || !applied) return null;
+    if (!region) return null;
     const limits = applied.hardLimits.flatMap(limit => limit.mode === "exclude" && limit.op !== "require_non_null"
       ? [limit, { ...limit, op: "require_non_null" as const }]
       : [limit]);
@@ -49,9 +36,9 @@ export default function FitPreview({ region, layer, applied, onLayerChange, onMa
   const selected = matches.find(match => selection?.criteria === applied && match.cell.h3 === selection.id) ?? matches[0];
 
   const heatPoints = useMemo((): GeoJSON.Feature<GeoJSON.Point>[] => {
-    if (!region || layer === "street") return [];
+    if (!region || !fits) return [];
     return region.cells.flatMap(cell => {
-      const score = layer === "fit" ? fits?.get(cell.h3)?.score : scoreFeature(layer, cell.features[layer]);
+      const score = fits.get(cell.h3)?.score;
       if (score == null || score <= 0) return [];
       return [{
         type: "Feature",
@@ -59,10 +46,10 @@ export default function FitPreview({ region, layer, applied, onLayerChange, onMa
         geometry: { type: "Point", coordinates: cell.centre },
       }];
     });
-  }, [fits, layer, region]);
+  }, [fits, region]);
 
   useEffect(() => {
-    if (layer === "fit" && selected) {
+    if (selected) {
       onMapChange({
         features: [...heatPoints, {
           type: "Feature",
@@ -74,27 +61,13 @@ export default function FitPreview({ region, layer, applied, onLayerChange, onMa
     } else {
       onMapChange({ features: heatPoints });
     }
-  }, [heatPoints, layer, onMapChange, selected]);
+  }, [heatPoints, onMapChange, selected]);
 
-  return <div className="fit-preview" id="fit-map" role="region" aria-label="Neighbourhood map layers and results">
-    <div className="fit-map-space">
-      <div className="fit-map-controls">
-        <div className="fit-chips" role="group" aria-label="Map layer">
-          {(Object.keys(LAYERS) as PreviewLayer[]).filter(key => key !== "fit" || applied).map(key =>
-            <button key={key} type="button" className="fit-chip" aria-pressed={layer === key}
-              disabled={key !== "street" && !region?.cells.length} onClick={() => onLayerChange(key)}>{LAYERS[key]}</button>
-          )}
-        </div>
-        {layer !== "street" && <div className="fit-legend"><span>Lower {layer === "fit" ? "fit" : "access"}</span><span aria-hidden="true" /><span>Higher {layer === "fit" ? "fit" : "access"}</span></div>}
-        {layer !== "street" && layer !== "fit" && region?.meta.sources[layer] && <small>
-          {region.meta.sources[layer]?.source} · {region.meta.sources[layer]?.date}
-        </small>}
-      </div>
-    </div>
-    {!region?.cells.length && <p className="fit-coverage fit-note" role="status">{region === undefined ? "Loading neighbourhood data…" : "Neighbourhood data could not load."}</p>}
-    {layer === "fit" && applied && <div className="fit-results" aria-live="polite">
-      <h2>Your best matches</h2>
+  return <div className="fit-preview" id="fit-map">
+    <section className="fit-results" aria-labelledby="fit-results-title" aria-live="polite">
+      <h2 id="fit-results-title">Your best matches</h2>
       {selected && region ? <>
+        <div className="fit-legend"><span>Lower fit</span><span aria-hidden="true" /><span>Higher fit</span></div>
         <div className="fit-chips" role="group" aria-label="Best matching areas">
           {matches.map((match, index) => <button key={match.cell.h3} type="button" className="fit-chip"
             aria-pressed={selected.cell.h3 === match.cell.h3} onClick={() => setSelection({ id: match.cell.h3, criteria: applied })}>
@@ -106,6 +79,6 @@ export default function FitPreview({ region, layer, applied, onLayerChange, onMa
         {!!selected.fit.penaltiesApplied.length && <p className="fit-note">Score adjustments: {selected.fit.penaltiesApplied
           .map(({ label, amount }) => `${label} (−${amount})`).join(", ")}.</p>}
       </> : <p className="fit-note">No mapped areas meet these priorities and limits. Review them and try again.</p>}
-    </div>}
+    </section>
   </div>;
 }
