@@ -167,6 +167,10 @@ export interface CityMapProps {
   flyTo?: { lng: number; lat: number; zoom?: number } | null;
   overlay?: ReactNode;
   className?: string;
+  interactive?: boolean;
+  showControls?: boolean;
+  onReady?: (map: import("maplibre-gl").Map | null) => void;
+  journeyFeatures?: GeoJSON.FeatureCollection;
 }
 
 // Engine & Fit contracts

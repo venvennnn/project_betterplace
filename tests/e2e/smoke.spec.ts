@@ -2,8 +2,26 @@ import { expect, test } from "@playwright/test";
 
 test.describe("BetterPlace smoke tests", () => {
   test("front page shows the city journey and links to the existing tools", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: /Where to live/i })).toBeVisible();
+    await expect(page.locator("[data-testid='city-map-canvas-host'] canvas")).toBeVisible();
+    const waypoints = page.getByRole("navigation", { name: "Journey waypoints" });
+    for (const name of ["Where to stay", "Open a shop", "Walk freely", "Data sources"]) {
+      const link = waypoints.getByRole("link", { name: new RegExp(name) });
+      await link.click();
+      await expect(link).toHaveAttribute("aria-current", "location");
+    }
+    await waypoints.getByRole("link", { name: /Where to stay/ }).click();
+    const homeTabs = page.getByRole("tablist", { name: "Residential cells" });
+    const first = homeTabs.getByRole("tab").first();
+    await first.focus();
+    await first.press("ArrowRight");
+    await expect(homeTabs.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name: /Cell B/ })).toBeVisible();
+    await waypoints.getByRole("link", { name: /Open a shop/ }).click();
+    await page.getByRole("tab", { name: "Existing clusters" }).click();
+    await expect(page.getByRole("tabpanel", { name: "Existing clusters" })).toBeVisible();
     const tools = page.getByRole("navigation", { name: "BetterPlace tools" });
     await expect(tools.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
     await expect(tools.getByRole("link", { name: "Care" })).toHaveAttribute("href", "/care");

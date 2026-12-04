@@ -22,6 +22,7 @@ export interface MinimalMapStyleLayer {
   type: string;
   source?: string;
   "source-layer"?: string;
+  layout?: Record<string, unknown>;
 }
 
 export interface MinimalMapLike {
@@ -383,5 +384,90 @@ export function ensureCityMapLayers(
         "line-dasharray": [1.5, 1.5],
       },
     });
+  }
+}
+
+export const JOURNEY_SOURCE_ID = "bp-journey";
+export const JOURNEY_PROGRESS_ID = "bp-journey-progress";
+
+function firstBaseLabel(layers: MinimalMapStyleLayer[] = []) {
+  const symbols = layers.filter(layer => layer.type === "symbol" && layer.id !== "journey-point-names");
+  return (symbols.find(layer => layer.layout?.["text-field"]) ?? symbols[0])?.id;
+}
+
+export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCollection) {
+  if (map.getSource(JOURNEY_SOURCE_ID)) return;
+  const labels = firstBaseLabel(map.getStyle?.()?.layers);
+  map.addSource(JOURNEY_SOURCE_ID, { type: "geojson", data });
+  map.addSource(JOURNEY_PROGRESS_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const color = ["coalesce", ["get", "color"], ROUTE_BLUE];
+  map.addLayer({
+    id: "journey-zone", source: JOURNEY_SOURCE_ID, type: "fill",
+    filter: ["==", ["geometry-type"], "Polygon"],
+    paint: { "fill-color": color, "fill-opacity": 0.36 },
+  }, labels);
+  map.addLayer({
+    id: "journey-outline", source: JOURNEY_SOURCE_ID, type: "line",
+    filter: ["==", ["geometry-type"], "Polygon"],
+    paint: { "line-color": color, "line-width": 2 },
+  }, labels);
+  map.addLayer({
+    id: "journey-cell-highlight", source: JOURNEY_SOURCE_ID, type: "fill-extrusion",
+    filter: ["==", ["get", "highlight"], true],
+    paint: { "fill-extrusion-color": color, "fill-extrusion-height": 12, "fill-extrusion-opacity": 0.45 },
+  }, labels);
+  map.addLayer({
+    id: "journey-route", source: JOURNEY_SOURCE_ID, type: "line",
+    filter: ["==", ["geometry-type"], "LineString"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": 4 },
+  }, labels);
+  map.addLayer({
+    id: "journey-trail", source: JOURNEY_PROGRESS_ID, type: "line",
+    filter: ["==", ["geometry-type"], "LineString"],
+    paint: { "line-color": "#12161F", "line-width": 3 },
+  }, labels);
+  for (const [id, source] of [["journey-points", JOURNEY_SOURCE_ID], ["journey-walker", JOURNEY_PROGRESS_ID]] as const) {
+    map.addLayer({
+      id, source, type: "circle", filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-color": color, "circle-radius": 6, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2 },
+    }, labels);
+  }
+  map.addLayer({
+    id: "journey-point-names", source: JOURNEY_SOURCE_ID, type: "symbol",
+    filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "name"]],
+    layout: { "text-field": ["get", "name"], "text-offset": [0, 1.1], "text-size": 12 },
+    paint: { "text-color": "#12161F", "text-halo-color": "#FFFFFF", "text-halo-width": 1.5 },
+  }, labels);
+}
+
+export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSON.FeatureCollection) {
+  ensureJourneyLayers(map as unknown as MinimalMapLike, data);
+  map.getSource<import("maplibre-gl").GeoJSONSource>(JOURNEY_SOURCE_ID)?.setData(data);
+
+  const building = map.getStyle().layers.find(layer => layer.id === BUILDING_3D_LAYER_ID);
+  if (building?.type !== "fill-extrusion" || !building["source-layer"]) return;
+  const highlight = data.features.find(feature => feature.properties?.highlight && feature.geometry.type === "Polygon");
+  const id = "journey-building-highlight";
+  if (highlight?.geometry.type !== "Polygon") {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
+    return;
+  }
+  const filter: import("maplibre-gl").FilterSpecification = ["within", highlight.geometry];
+  if (map.getLayer(id)) {
+    map.setFilter(id, filter);
+    map.setLayoutProperty(id, "visibility", "visible");
+  } else {
+    const labels = firstBaseLabel(map.getStyle().layers as MinimalMapStyleLayer[]);
+    map.addLayer({
+      id, type: "fill-extrusion", source: building.source, "source-layer": building["source-layer"],
+      filter,
+      paint: {
+        "fill-extrusion-color": "#127c6c",
+        "fill-extrusion-base": ["coalesce", ["get", "render_height"], 0],
+        "fill-extrusion-height": ["+", ["coalesce", ["get", "render_height"], 0], 8],
+        "fill-extrusion-opacity": 0.85,
+      },
+    }, labels);
   }
 }

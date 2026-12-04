@@ -11,6 +11,7 @@ import {
   CELLS_FILL_LAYER_ID,
   CELLS_SOURCE_ID,
   ensureCityMapLayers,
+  updateJourneyLayers,
   LIBERTY_STYLE_URL,
   ROUTES_SOURCE_ID,
   SELECTED_CELL_SOURCE_ID,
@@ -33,6 +34,10 @@ export default function CityMap({
   flyTo,
   overlay,
   className = "",
+  interactive = true,
+  showControls = true,
+  onReady,
+  journeyFeatures,
 }: CityMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -45,6 +50,8 @@ export default function CityMap({
   onSelectCellRef.current = onSelectCell;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   useEffect(() => {
     setInternal3d(is3d);
@@ -66,6 +73,7 @@ export default function CityMap({
       );
       const map = new mod.Map({
         container: containerRef.current,
+        interactive,
         style: LIBERTY_STYLE_URL,
         center: centre,
         zoom,
@@ -96,6 +104,7 @@ export default function CityMap({
         });
 
         setMapLoaded(true);
+        onReadyRef.current?.(map);
       });
 
       map.on("click", (e) => {
@@ -129,6 +138,7 @@ export default function CityMap({
       }
       markersRef.current = [];
       if (mapInstance) {
+        onReadyRef.current?.(null);
         mapInstance.remove();
       }
       mapRef.current = null;
@@ -136,6 +146,22 @@ export default function CityMap({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    const handlers = [map.boxZoom, map.doubleClickZoom, map.dragPan, map.dragRotate, map.keyboard, map.scrollZoom, map.touchZoomRotate, map.touchPitch];
+    for (const handler of handlers) {
+      if (interactive) handler.enable();
+      else handler.disable();
+    }
+  }, [interactive, mapLoaded]);
+
+  useEffect(() => {
+    if (mapLoaded && mapRef.current && journeyFeatures) {
+      updateJourneyLayers(mapRef.current, journeyFeatures);
+    }
+  }, [journeyFeatures, mapLoaded]);
 
   // Sync cells, palette, columns, selectedCellId, routes
   useEffect(() => {
@@ -262,7 +288,7 @@ export default function CityMap({
         data-testid="city-map-canvas-host"
       />
 
-      <div className="map-controls-tr">
+      {showControls && <div className="map-controls-tr">
         <button
           type="button"
           className="icon-btn"
@@ -293,7 +319,7 @@ export default function CityMap({
             <polygon points="12,21 16,13 12,15 8,13" />
           </svg>
         </button>
-      </div>
+      </div>}
 
       {overlay}
     </div>

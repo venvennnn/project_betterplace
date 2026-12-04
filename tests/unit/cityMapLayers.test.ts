@@ -6,6 +6,7 @@ import {
   CELLS_FILL_LAYER_ID,
   CELLS_SELECTED_LAYER_ID,
   ensureCityMapLayers,
+  ensureJourneyLayers,
   type MinimalMapLike,
   type MinimalMapStyleLayer,
 } from "@/components/cityMapLayers";
@@ -64,6 +65,16 @@ function createFakeMap(hasBuilding3d = true): {
 }
 
 describe("Phase 1: Regions and CityMap layer ordering", () => {
+  it("inserts journey highlights and routes after buildings and below base labels", () => {
+    const fake = createFakeMap();
+    fake.map.addLayer({ id: "map-label", type: "symbol" });
+    ensureJourneyLayers(fake.map, { type: "FeatureCollection", features: [] });
+    const order = fake.layerOrder;
+    for (const id of ["journey-zone", "journey-route", "journey-point-names", "journey-walker"]) {
+      expect(order.indexOf(id)).toBeGreaterThan(order.indexOf(BUILDING_3D_LAYER_ID));
+      expect(order.indexOf(id)).toBeLessThan(order.indexOf("map-label"));
+    }
+  });
   it("seeds Klang Valley region config accurately", () => {
     expect(DEFAULT_REGION).toEqual({
       id: "klang-valley",

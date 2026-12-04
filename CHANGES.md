@@ -88,3 +88,8 @@ python -m pipeline.build_cells --region klang-valley --graph public/data/klang-v
 
 - Added an OSM POI builder, including English-name preference, unnamed POIs, H3 indexing, and classification fixtures. The builder was verified against the Geofabrik-derived Klang Valley XML extract from onboarding. Overpass returned HTTP 503 during verification, so the generated POI file is excluded from the commit.
 - Refresh with `python -m pipeline.build_pois --region klang-valley --osm-file path/to/extract.osm`, or omit `--osm-file` to query Overpass.
+
+- Replaced the standalone HTML at `/` with the Next.js JourneyLanding and retained the former product overview at `/explore`. The original HTML is an archived design reference only.
+- Added shared map journey layers and scroll camera, accessible chapter tabs and mobile sheets, and routed the Care shortcut to the existing `/care` product.
+- Connected Home and Shops cards to the existing scoring engines and data provenance. The walking chapter loads the graph on approach and computes routes with the shared worker. Removed the landing page's OSRM calls, illustrative figures, and CDN scripts.
+- Added tests for deterministic ranking, missing sources, route facts and number provenance, and journey layer order. Browser checks cover reduced motion, waypoints, keyboard tabs and navigation. Also checked the mobile layout and real walking and wheelchair routes with the local verified POI data supplied only to the test browser.
