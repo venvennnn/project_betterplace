@@ -1,0 +1,57 @@
+import type { PedestrianGraph, RegionCells } from "@/contracts";
+import { getRegion } from "@/regions";
+
+export interface LoadedRegionData {
+  cells: RegionCells | null;
+  graph: PedestrianGraph | null;
+  cellsUnavailableReason: string | null;
+  graphUnavailableReason: string | null;
+}
+
+export async function fetchRegionCells(
+  regionId: string
+): Promise<{ data: RegionCells | null; reason: string | null }> {
+  const region = getRegion(regionId);
+  try {
+    const res = await fetch(`/data/${encodeURIComponent(region.id)}/cells.json`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        data: null,
+        reason: `No cell data found for ${region.name}. Run pipeline/build_cells.py locally to populate public/data/${region.id}/cells.json.`,
+      };
+    }
+    const json = (await res.json()) as RegionCells;
+    return { data: json, reason: null };
+  } catch {
+    return {
+      data: null,
+      reason: `Unable to load cell data for ${region.name}.`,
+    };
+  }
+}
+
+export async function fetchRegionGraph(
+  regionId: string
+): Promise<{ data: PedestrianGraph | null; reason: string | null }> {
+  const region = getRegion(regionId);
+  try {
+    const res = await fetch(`/data/${encodeURIComponent(region.id)}/graph.json`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        data: null,
+        reason: `No pedestrian graph found for ${region.name}. Run pipeline/build_graph.py locally to populate public/data/${region.id}/graph.json.`,
+      };
+    }
+    const json = (await res.json()) as PedestrianGraph;
+    return { data: json, reason: null };
+  } catch {
+    return {
+      data: null,
+      reason: `Unable to load pedestrian graph for ${region.name}.`,
+    };
+  }
+}

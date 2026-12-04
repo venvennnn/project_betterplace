@@ -1,0 +1,65 @@
+:root {
+  /* Fonts */
+  --font-display: var(--font-bricolage), "Bricolage Grotesque", system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+
+  /* Base palette */
+  --bg: #ffffff;
+  --ink: #12161f;
+  --body: #3a4150;
+  --muted: #5b6273;
+  --line: #e6e8ee;
+  --surface-soft: #f6f5f2;
+  --map-bg: #eef2f1;
+  --map-park: #d6ecd2;
+  --map-hospital: #c9ddf2;
+
+  /* Home / fit (teal) */
+  --home-1: #d4eee6;
+  --home-2: #86d3bc;
+  --home-3: #2aaa8c;
+  --home-4: #127c6c;
+  --home-5: #0b4f57;
+  --home-text: #0b4f57;
+
+  /* Shops (amber) */
+  --shops-1: #fdefc7;
+  --shops-2: #f9cf6e;
+  --shops-3: #e8a317;
+  --shops-4: #b9740b;
+  --shops-5: #7a4705;
+  --shops-text: #8a5608;
+
+  /* Care (purple) */
+  --care-1: #ece6fa;
+  --care-2: #c4b3f0;
+  --care-3: #9376e0;
+  --care-4: #6645c4;
+  --care-5: #3f248c;
+  --care-text: #5536b0;
+
+  /* AccessLens / barriers (orange) */
+  --barrier: #d9560f;
+  --barrier-text: #b4480f;
+  --barrier-tint: #fff1e8;
+
+  /* Routes and care sites */
+  --route-blue: #3b4ce0;
+
+  /* Data unavailable */
+  --unavailable: rgba(110, 116, 132, 0.3);
+  --unavailable-text: #5b6273;
+
+  /* Glass floating panels */
+  --glass-bg: rgba(255, 255, 255, 0.9);
+  --glass-blur: blur(14px);
+  --glass-border: 1px solid #e6e8ee;
+  --glass-radius: 20px;
+  --glass-shadow: 0 18px 50px rgba(18, 22, 31, 0.12);
+
+  /* Radii & Spacing */
+  --radius-pill: 9999px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --nav-height: 64px;
+}

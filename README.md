@@ -1,0 +1,119 @@
+# BetterPlace
+
+**One map of the city. Every question about where.**
+
+BetterPlace answers four location questions from one shared 3D map engine, deterministic scoring library, and resident street-barrier network:
+
+| Product | Route | Question it answers | Who uses it |
+|---|---|---|---|
+| **BetterPlace Home** | `/home` | Where should we live? | Households, property portals, employers relocating staff |
+| **BetterPlace Shops** | `/shops` | Where should I open a shop? | Shop owners, developers, franchises |
+| **BetterPlace Care** | `/care` | Where do older people struggle to reach care? | Aged-care operators, insurers, cities |
+| **AccessLens** | `/access` & `/report` | What blocks people on the street? | Wheelchair users, parents with prams, cities |
+
+Core principles:
+- **No invented numbers:** Missing values stay `null` in data files and display `"—"` or `"Data unavailable"` in the UI. Missing scores are omitted from weighted averages, never imputed.
+- **AI never computes a number:** Gemini (or Chrome's on-device Prompt API when available) translates natural language into structured preferences/reports and explains engine-computed results. Digit validators reject ungrounded numbers.
+- **Full provenance:** Every metric shows its source, grain, date, and whether it is estimated.
+
+---
+
+## Running the Web App
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Verify types, unit tests, production build, and Playwright smoke tests:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npx playwright test
+```
+
+Append `?debug=1` to any URL to inspect the last 20 AI calls (`feature`, `inferenceSource`, latency, and validation status).
+
+---
+
+## Running the Data Pipeline
+
+The Python 3.11+ pipeline builds `public/data/<region>/graph.json` and `public/data/<region>/cells.json` at H3 resolution 8.
+
+```bash
+pip install -r pipeline/requirements.txt
+
+# 1. Pedestrian walking graph from OpenStreetMap
+python -m pipeline.build_graph --region klang-valley
+
+# 2. H3 res-8 cell features from OpenStreetMap + Open-Meteo
+python -m pipeline.build_cells --region klang-valley --graph public/data/klang-valley/graph.json
+```
+
+Optional elevation and population rasters:
+
+```bash
+python -m pipeline.build_graph --region klang-valley --dem path/to/dem.tif
+python -m pipeline.build_cells \
+  --region klang-valley \
+  --graph public/data/klang-valley/graph.json \
+  --worldpop path/to/population.tif \
+  --worldpop65 path/to/population_65plus.tif \
+  --dem path/to/dem.tif
+```
+
+Run pipeline tests (fixture-based, no network required):
+
+```bash
+python -m pytest -v
+```
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local` (never commit real keys):
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL for barrier reports, verifications, and anonymous auth |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon public key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional server-side Supabase key |
+| `GEMINI_API_KEY` | Server-side Gemini API key used by `/api/ai/[feature]` |
+| `GEMINI_MODEL` | Optional Gemini model override (defaults to `gemini-2.5-flash`) |
+| `NEXT_PUBLIC_DEFAULT_REGION` | Default region ID (defaults to `klang-valley`) |
+
+---
+
+## Data Sources and Licences
+
+| Dataset | Use | Grain | Licence / Attribution |
+|---|---|---|---|
+| **OpenStreetMap** | Streets, sidewalks, steps, surfaces, clinics, schools, parks, shops, transit | Point / edge → H3 res 8 | ODbL — OpenStreetMap contributors |
+| **OpenFreeMap (`liberty`)** | Vector base tiles and 3D building heights | Vector tiles | OpenFreeMap / OpenMapTiles / OSM |
+| **Open-Meteo ERA5-Land** | Mean air temperature (`air_temp_c`) | ~9 km grid | CC BY 4.0 |
+| **Open-Meteo CAMS** | Surface PM2.5 (`pm25`) | ~10 km grid | Copernicus Atmosphere Monitoring Service |
+| **WorldPop** (optional) | Total population (`population`) and 65+ (`pop65`) | 100 m GeoTIFF → H3 cell | CC BY 4.0 |
+| **Resident Barrier Reports** | Street-level obstacles & community verifications | Edge-snapped point | User-submitted (Supabase + PostGIS) |
+
+---
+
+## Known Limitations
+
+Fields that remain `null` until an authoritative feed is supplied:
+- **`rent`:** No open, machine-readable rental index is wired into the pipeline yet.
+- **`greenery`:** Canopy / NDVI raster feed is not yet wired; the `"Similar but greener"` control stays disabled until populated.
+- **`surface_heat`:** Satellite land surface temperature feed is not yet wired.
+- **`footfall`:** Pedestrian count feed is not yet wired; BetterPlace Shops omits it from scoring and displays a missing-data banner.
+- **`population` and `pop65`:** Remain `null` unless `--worldpop` and `--worldpop65` GeoTIFFs are passed; `pop65` is never derived from a guessed demographic share.
+- **`grade` and `flood_proxy`:** Remain `null` unless a DEM GeoTIFF is passed via `--dem`. When computed, `flood_proxy` is flagged `estimated: true` and is not an official flood map.
+
+---
+
+## Deployment (Vercel + Supabase)
+
+1. Apply `supabase/migrations/001_accesslens.sql` to your Supabase Postgres + PostGIS database, enable **Anonymous Sign-Ins** in Supabase Auth, and create a `barrier-photos` storage bucket.
+2. Deploy this repository to **Vercel** (`npm run build`), adding the environment variables from `.env.example` in Vercel project settings.
