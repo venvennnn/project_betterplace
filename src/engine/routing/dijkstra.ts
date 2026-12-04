@@ -189,7 +189,8 @@ export function findRoute(
   endNode: number,
   profile: MobilityProfile,
   barriers: BarrierReport[] = [],
-  ignoredBarrierIds?: ReadonlySet<string>
+  ignoredBarrierIds?: ReadonlySet<string>,
+  options?: { adjacency: AdjEntry[][]; segmentUse: ReadonlyMap<string, number>; overlapPenalty?: number },
 ): RouteResult {
   const n = graph.nodes.length;
   const empty: RouteResult = {
@@ -229,7 +230,7 @@ export function findRoute(
     };
   }
 
-  const adj = buildAdjacency(graph);
+  const adj = options?.adjacency ?? buildAdjacency(graph);
   const barriersByEdge = indexBarriersByEdge(barriers, ignoredBarrierIds);
   const dist = new Array<number>(n).fill(Infinity);
   const prevNode = new Array<number>(n).fill(-1);
@@ -252,7 +253,8 @@ export function findRoute(
       const evalRes = evaluateEdgeCost(entry.edge, profile, edgeBarriers);
       if (!Number.isFinite(evalRes.cost)) continue;
 
-      const nextCost = d + evalRes.cost;
+      const overlap = options?.segmentUse.get(segmentKey(u, entry.to)) ?? 0;
+      const nextCost = d + evalRes.cost * (1 + overlap * (options?.overlapPenalty ?? 5));
       if (nextCost < dist[entry.to]!) {
         dist[entry.to] = nextCost;
         prevNode[entry.to] = u;
@@ -333,4 +335,38 @@ export function findRoute(
     hasUncertainEdges,
     steps,
   };
+}
+
+
+function segmentKey(a: number, b: number): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+export function compareRouteProfiles(
+  graph: PedestrianGraph,
+  start: number,
+  end: number,
+  profiles: MobilityProfile[],
+  barriers: BarrierReport[],
+): RouteResult[] {
+  const adjacency = buildAdjacency(graph);
+  const segmentUse = new Map<string, number>();
+  const seen = new Set<string>();
+  return profiles.map(profile => {
+    let route = findRoute(graph, start, end, profile, barriers, undefined, { adjacency, segmentUse });
+    const signature = () => route.nodeIndices.join(",");
+    if (route.found && seen.has(signature())) {
+      route = findRoute(graph, start, end, profile, barriers, undefined, {
+        adjacency, segmentUse, overlapPenalty: 24,
+      });
+    }
+    if (route.found) {
+      seen.add(signature());
+      for (let index = 1; index < route.nodeIndices.length; index++) {
+        const key = segmentKey(route.nodeIndices[index - 1]!, route.nodeIndices[index]!);
+        segmentUse.set(key, (segmentUse.get(key) ?? 0) + 1);
+      }
+    }
+    return route;
+  });
 }

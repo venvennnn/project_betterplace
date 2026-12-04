@@ -388,6 +388,7 @@ export function ensureCityMapLayers(
 }
 
 export const JOURNEY_SOURCE_ID = "bp-journey";
+const JOURNEY_SITE_ARROW_IMAGE = "journey-site-arrow-image";
 
 function firstBaseLabel(layers: MinimalMapStyleLayer[] = []) {
   const symbols = layers.filter(layer => layer.type === "symbol" && layer.id !== "journey-point-names");
@@ -459,21 +460,53 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   map.addLayer({
     id: "journey-site-arrows", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
     layout: {
-      "text-field": "↘   ↙", "text-size": 21, "text-offset": [0, -0.9], "text-allow-overlap": true,
+      "icon-image": JOURNEY_SITE_ARROW_IMAGE,
+      "icon-anchor": "bottom",
+      "icon-offset": [0, -8],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
     },
-    paint: { "text-color": "#087db5", "text-halo-color": "#fff", "text-halo-width": 2 },
   });
   map.addLayer({
     id: "journey-site-label", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
     layout: {
-      "text-field": ["get", "name"], "text-anchor": "bottom", "text-offset": [0, -2.5],
+      "text-field": ["get", "name"], "text-anchor": "top", "text-offset": [0, 1.3],
       "text-size": 14, "text-allow-overlap": true,
     },
     paint: { "text-color": "#07557f", "text-halo-color": "#fff", "text-halo-width": 2 },
   });
 }
 
+function registerJourneySiteArrows(map: import("maplibre-gl").Map) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 360;
+  canvas.height = 176;
+  const paint = canvas.getContext("2d");
+  if (!paint) return;
+
+  paint.scale(2, 2);
+  paint.lineCap = "round";
+  paint.lineJoin = "round";
+  paint.beginPath();
+  for (const side of [1, -1]) {
+    const x = (value: number) => 90 + (value - 90) * side;
+    paint.moveTo(x(15), 13);
+    paint.lineTo(x(70), 74);
+    paint.moveTo(x(39), 72);
+    paint.lineTo(x(70), 74);
+    paint.lineTo(x(68), 43);
+  }
+  paint.strokeStyle = "#ffffff";
+  paint.lineWidth = 21;
+  paint.stroke();
+  paint.strokeStyle = "#087db5";
+  paint.lineWidth = 13;
+  paint.stroke();
+  map.addImage(JOURNEY_SITE_ARROW_IMAGE, paint.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+}
+
 export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSON.FeatureCollection) {
+  if (!map.hasImage(JOURNEY_SITE_ARROW_IMAGE)) registerJourneySiteArrows(map);
   ensureJourneyLayers(map as unknown as MinimalMapLike, data);
   map.getSource<import("maplibre-gl").GeoJSONSource>(JOURNEY_SOURCE_ID)?.setData(data);
 

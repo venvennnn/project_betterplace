@@ -22,6 +22,13 @@ export function useJourneyCamera(
     let frame = 0;
     let last = 0;
     let activeChapter = -1;
+    const extrusionLayers = map?.getStyle().layers.filter(layer => layer.type === "fill-extrusion")
+      .map(layer => ({ id: layer.id, visibility: layer.layout?.visibility })) ?? [];
+    function displayBuildings(flat: boolean) {
+      for (const { id, visibility } of extrusionLayers) {
+        if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", flat ? "none" : visibility ?? "visible");
+      }
+    }
     let previousCentre: readonly [number, number] | undefined;
     type Target = { centre: readonly [number, number]; zoom: number };
     const framedTargets = new Map<number, { key: string; target: Target }>();
@@ -80,6 +87,7 @@ export function useJourneyCamera(
       if (changed) {
         activeChapter = best;
         setActive(best);
+        displayBuildings(best === 3);
       }
       if (map && !interactive) {
         if (reduced.matches) {

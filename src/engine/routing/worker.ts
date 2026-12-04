@@ -5,7 +5,7 @@ import type {
   PoiKind,
 } from "@/contracts";
 import { fetchRegionGraph } from "@/lib/regionData";
-import { findRoute, multiSourceCost, type RouteResult } from "./dijkstra";
+import { compareRouteProfiles, findRoute, multiSourceCost, type RouteResult } from "./dijkstra";
 import {
   coverage,
   optimiseBudget,
@@ -21,6 +21,15 @@ export type RoutingWorkerRequest =
       startNode: number;
       endNode: number;
       profile: MobilityProfile;
+      barriers: BarrierReport[];
+    }
+  | {
+      id: string;
+      type: "compareRoutes";
+      graph: PedestrianGraph;
+      startNode: number;
+      endNode: number;
+      profiles: MobilityProfile[];
       barriers: BarrierReport[];
     }
   | {
@@ -113,6 +122,8 @@ export function executeRoutingTask(req: RoutingWorkerRequest): unknown {
       );
       return res;
     }
+    case "compareRoutes":
+      return compareRouteProfiles(req.graph, req.startNode, req.endNode, req.profiles, req.barriers);
     case "coverage":
       return coverage(
         req.graph,

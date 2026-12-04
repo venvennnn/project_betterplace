@@ -166,8 +166,10 @@ export default function JourneyLanding() {
     const baseline = shortestRequests.current.get(from.id)
       ?? runRoutingWorker<RouteResult>({ ...task, profile: SHORTEST_WALK_PROFILE, barriers: [] });
     shortestRequests.current.set(from.id, baseline);
-    const comparisons = PROFILES.map(profile => runRoutingWorker<RouteResult>({ ...task, profile, barriers: bundle.reports }));
-    Promise.all([Promise.all(comparisons), baseline]).then(([nextRoutes, comparison]) => {
+    const comparisons = runRoutingWorker<RouteResult[]>({
+      ...task, type: "compareRoutes", profiles: PROFILES, barriers: bundle.reports,
+    });
+    Promise.all([comparisons, baseline]).then(([nextRoutes, comparison]) => {
       if (!cancelled) {
         setRoutes(nextRoutes);
         setShortest(comparison);
@@ -360,7 +362,7 @@ export default function JourneyLanding() {
             <DraggableJourneyCard className="journey-routes">
               <p className="journey-kicker">Walk freely</p>
               <h2>The same trip can feel very different.</h2>
-              <p>Compare all four routes. Hover or tap a line for trip details, or choose a profile below.</p>
+              <p>Compare four routes through the street network. Hover or tap a line for trip details.</p>
               {origins.length > 1 && <label className="journey-route-start">Start from
                 <select value={routeStart} onChange={event => { setRoutes([]); setShortest(null); setRouteStart(event.target.value); }}>
                   {origins.map(origin => <option key={origin.id} value={origin.id}>{origin.name}</option>)}
