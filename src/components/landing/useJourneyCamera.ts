@@ -37,62 +37,122 @@ function isBounds(target: StoryTarget): target is Bounds {
   return Array.isArray(target[0]);
 }
 
-export function useJourneyCamera(map: MapLibreMap | null, screen: StoryScreen | null, target: StoryTarget | undefined) {
+type StoryTargets = Readonly<Record<StoryScreen, StoryTarget | undefined>>;
+type CameraView = { center: Coordinate; zoom: number; bearing: number; pitch: number };
+const SCROLL_STOPS = ["city", "home", "shops", "care"] as const;
+
+function getCameraView(map: MapLibreMap, screen: StoryScreen, target?: StoryTarget) {
+  const chapter = CHAPTERS.find(entry => entry.id === screen);
+  const viewport = map.getContainer().getBoundingClientRect();
+  const mobile = viewport.width < 900;
+  const card = document.querySelector(`#chapter-${screen} .glass`)?.getBoundingClientRect();
+  const padding = {
+    left: mobile ? 24 : Math.min((card?.width ?? 0) + 120, viewport.width * .7),
+    right: mobile ? 24 : chapter ? 168 : 48,
+    top: mobile && chapter ? 126 : 98,
+    bottom: mobile && card ? Math.min(card.height + 34, viewport.height * (chapter ? .57 : .62)) : 48,
+  };
+  const view: CameraView = {
+    center: DEFAULT_REGION.centre,
+    zoom: 11.6,
+    bearing: 0,
+    pitch: 0,
+  };
+  if (!target) return { view };
+  const bounds: Bounds = isBounds(target) ? target : [target, target];
+  const framing = { padding, maxZoom: chapter?.zoom ?? 11.6, bearing: chapter?.bearing ?? 0 };
+  const result = map.cameraForBounds(bounds, framing);
+  const center = result?.center;
+  return {
+    bounds,
+    framing,
+    view: {
+      center: center && "toArray" in center ? center.toArray() : bounds[0],
+      zoom: result?.zoom ?? framing.maxZoom,
+      bearing: framing.bearing,
+      pitch: chapter?.pitch ?? 0,
+    } satisfies CameraView,
+  };
+}
+
+function blendViews(from: CameraView, to: CameraView, progress: number): CameraView {
+  // Hold each view near the center of its chapter, as in the original scroll animation.
+  const dwell = Math.max(0, Math.min(1, (progress - .2) / .6));
+  const fraction = dwell * dwell * (3 - 2 * dwell);
+  const mix = (start: number, end: number) => start + (end - start) * fraction;
+  return {
+    center: [mix(from.center[0], to.center[0]), mix(from.center[1], to.center[1])],
+    zoom: mix(from.zoom, to.zoom),
+    bearing: mix(from.bearing, to.bearing),
+    pitch: mix(from.pitch, to.pitch),
+  };
+}
+
+export function useJourneyCamera(map: MapLibreMap | null, screen: StoryScreen | null, targets: StoryTargets) {
   useEffect(() => {
     if (!map || !screen) return;
+    const activeScreen = screen;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const chapter = CHAPTERS.find(entry => entry.id === screen);
+    const followsScroll = screen === "home" || screen === "shops";
+    const scrollSections = followsScroll ? SCROLL_STOPS.flatMap(section => {
+      const element = document.getElementById(`chapter-${section}`);
+      return element ? [{ section, element }] : [];
+    }) : [];
+    let views: CameraView[] = [];
+    let frame = 0;
+
+    if (map.getLayer(BUILDING_3D_LAYER_ID)) {
+      map.setLayoutProperty(BUILDING_3D_LAYER_ID, "visibility", screen === "accesslens" ? "none" : "visible");
+    }
+
+    function seek(duration: number) {
+      if (!map || motion.matches || !views.length) return;
+      const focus = window.innerHeight * .5;
+      const centers = scrollSections.map(({ element }) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top + rect.height * .5;
+      });
+      const next = centers.findIndex(center => center >= focus);
+      const after = next === -1 ? centers.length - 1 : next;
+      const before = next === -1 ? after : Math.max(0, after - 1);
+      const progress = before === after ? 0 : (focus - centers[before]!) / (centers[after]! - centers[before]!);
+      const view = blendViews(views[before]!, views[after]!, progress);
+      map.easeTo({ ...view, duration, essential: true });
+    }
+
+    function onScroll() {
+      if (motion.matches || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        seek(220);
+      });
+    }
 
     function move() {
       if (!map) return;
-      const reduced = motion.matches;
-      const viewport = map.getContainer().getBoundingClientRect();
-      const mobile = viewport.width < 900;
-      const card = document.querySelector(`#chapter-${screen} .glass`)?.getBoundingClientRect();
-      const padding = {
-        left: mobile ? 24 : Math.min((card?.width ?? 0) + 120, viewport.width * .7),
-        right: mobile ? 24 : chapter ? 168 : 48,
-        top: mobile && chapter ? 126 : 98,
-        bottom: mobile && card ? Math.min(card.height + 34, viewport.height * (chapter ? .57 : .62)) : 48,
-      };
-      const position = {
-        center: DEFAULT_REGION.centre,
-        zoom: chapter?.zoom ?? 11.6,
-        bearing: chapter?.bearing ?? 0,
-        pitch: chapter?.pitch ?? 0,
-      };
-      if (map.getLayer(BUILDING_3D_LAYER_ID)) {
-        map.setLayoutProperty(BUILDING_3D_LAYER_ID, "visibility", screen === "accesslens" ? "none" : "visible");
+      const { view, bounds, framing } = getCameraView(map, activeScreen, targets[activeScreen]);
+      if (motion.matches) {
+        map.jumpTo(view);
+      } else if (followsScroll && scrollSections.length) {
+        views = scrollSections.map(({ section }) => getCameraView(map, section, targets[section]).view);
+        seek(850);
+      } else if (screen === "accesslens" && bounds && framing) {
+        map.fitBounds(bounds, { ...framing, pitch: view.pitch, duration: 1600, essential: true });
+      } else {
+        map.flyTo({ ...view, duration: 1600, essential: true });
       }
-
-      if (target) {
-        const bounds: Bounds = isBounds(target) ? target : [target, target];
-        const framing = { padding, maxZoom: position.zoom, bearing: position.bearing };
-        if (screen === "accesslens" && !reduced) {
-          map.fitBounds(bounds, { ...framing, pitch: position.pitch, duration: 1600, essential: true });
-          return;
-        }
-        const result = map.cameraForBounds(bounds, framing);
-        const center = result?.center;
-        position.center = center && "toArray" in center ? center.toArray() : isBounds(target) ? target[0] : target;
-        position.zoom = result?.zoom ?? position.zoom;
-      } else if (chapter) {
-        position.zoom = 11.6;
-        position.bearing = 0;
-        position.pitch = 0;
-      }
-
-      if (reduced) map.jumpTo(position);
-      else map.flyTo({ ...position, duration: 1600, essential: true });
     }
 
     move();
+    if (followsScroll) window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", move);
     motion.addEventListener("change", move);
     return () => {
+      cancelAnimationFrame(frame);
+      if (followsScroll) window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", move);
       motion.removeEventListener("change", move);
       map.stop();
     };
-  }, [map, screen, target]);
+  }, [map, screen, targets]);
 }

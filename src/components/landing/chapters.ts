@@ -3,13 +3,13 @@ export const CHAPTERS = [
     id: "home", number: "01", name: "Home", color: "teal", href: "/home", previousAnchor: "chapter-stay",
     title: "Same park. Different blocks.",
     body: "Compare clinics, parks, transit and air for the life you described.",
-    zoom: 16, pitch: 52, bearing: -22,
+    zoom: 16.3, pitch: 58, bearing: -24,
   },
   {
     id: "shops", number: "02", name: "Shops", color: "amber", href: "/shops", previousAnchor: "chapter-coffee",
     title: "Open where the gap is, not the hype.",
     body: "See where cafés crowd together, and where people live with nobody serving them.",
-    zoom: 13.6, pitch: 22, bearing: 0,
+    zoom: 14.1, pitch: 12, bearing: 0,
   },
   {
     id: "care", number: "03", name: "Care", color: "purple", href: "/care",

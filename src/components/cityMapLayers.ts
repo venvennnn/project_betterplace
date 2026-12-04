@@ -388,6 +388,7 @@ export function ensureCityMapLayers(
 }
 
 export const JOURNEY_SOURCE_ID = "bp-journey";
+const JOURNEY_SITE_ARROW_IMAGE = "journey-site-arrow-image";
 
 function firstBaseLabel(layers: MinimalMapStyleLayer[] = []) {
   const symbols = layers.filter(layer => layer.type === "symbol" && layer.id !== "journey-point-names");
@@ -411,24 +412,21 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
     },
   }, labels);
   map.addLayer({
-    id: "journey-cafe-heat", source: JOURNEY_SOURCE_ID, type: "heatmap",
+    id: "journey-cafe-heat", source: JOURNEY_SOURCE_ID, type: "fill",
     filter: ["has", "cafeIntensity"],
     paint: {
-      "heatmap-weight": ["get", "cafeIntensity"],
-      "heatmap-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 10, 10, 13, 40, 16, 114],
-      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
-        0, "rgba(185,116,11,0)", 0.2, "#ffe5ac", 0.5, "#ed9b25", 1, "#ad3e14"],
-      "heatmap-opacity": 0.55,
+      "fill-color": ["interpolate", ["linear"], ["get", "cafeIntensity"], 0, "#fff4cf", 0.35, "#f8b545", 0.7, "#d54c22", 1, "#82162a"],
+      "fill-opacity": 0.67,
     },
   }, labels);
   map.addLayer({
     id: "journey-zone", source: JOURNEY_SOURCE_ID, type: "fill",
-    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!=", ["get", "highlight"], true]],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "cafeIntensity"]], ["!=", ["get", "highlight"], true]],
     paint: { "fill-color": color, "fill-opacity": 0.36 },
   }, labels);
   map.addLayer({
     id: "journey-outline", source: JOURNEY_SOURCE_ID, type: "line",
-    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!=", ["get", "highlight"], true]],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "cafeIntensity"]], ["!=", ["get", "highlight"], true]],
     paint: { "line-color": color, "line-width": 2 },
   }, labels);
   // Selected cell: border only, with a soft pulsing halo (see animateJourneyHighlight).
@@ -459,7 +457,7 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   }, labels);
   map.addLayer({
     id: "journey-points", source: JOURNEY_SOURCE_ID, type: "circle",
-    filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "fitIntensity"]], ["!", ["has", "cafeIntensity"]]],
+    filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "fitIntensity"]], ["!", ["has", "recommended"]]],
     paint: { "circle-color": color, "circle-radius": ["coalesce", ["get", "pointRadius"], 6], "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2 },
   }, labels);
   map.addLayer({
@@ -468,6 +466,53 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
     layout: { "text-field": ["get", "name"], "text-offset": [0, 1.1], "text-size": 12 },
     paint: { "text-color": "#12161F", "text-halo-color": "#FFFFFF", "text-halo-width": 1.5 },
   }, labels);
+  const recommended = ["==", ["get", "recommended"], true];
+  map.addLayer({
+    id: "journey-site-glow", source: JOURNEY_SOURCE_ID, type: "circle", filter: recommended,
+    paint: { "circle-radius": 24, "circle-color": "#75d7ff", "circle-blur": 0.55, "circle-opacity": 0.9 },
+  });
+  map.addLayer({
+    id: "journey-site-pin", source: JOURNEY_SOURCE_ID, type: "circle", filter: recommended,
+    paint: { "circle-radius": 9, "circle-color": "#29a7e5", "circle-stroke-color": "#fff", "circle-stroke-width": 3 },
+  });
+  map.addLayer({
+    id: "journey-site-arrows", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
+    layout: {
+      "icon-image": JOURNEY_SITE_ARROW_IMAGE,
+      "icon-anchor": "bottom",
+      "icon-offset": [0, -8],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+  });
+}
+
+function registerJourneySiteArrows(map: import("maplibre-gl").Map) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 360;
+  canvas.height = 176;
+  const paint = canvas.getContext("2d");
+  if (!paint) return;
+
+  paint.scale(2, 2);
+  paint.lineCap = "round";
+  paint.lineJoin = "round";
+  paint.beginPath();
+  for (const side of [1, -1]) {
+    const x = (value: number) => 90 + (value - 90) * side;
+    paint.moveTo(x(15), 13);
+    paint.lineTo(x(70), 74);
+    paint.moveTo(x(39), 72);
+    paint.lineTo(x(70), 74);
+    paint.lineTo(x(68), 43);
+  }
+  paint.strokeStyle = "#ffffff";
+  paint.lineWidth = 21;
+  paint.stroke();
+  paint.strokeStyle = "#087db5";
+  paint.lineWidth = 13;
+  paint.stroke();
+  map.addImage(JOURNEY_SITE_ARROW_IMAGE, paint.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
 }
 
 const JOURNEY_HIGHLIGHT_GLOW = "journey-cell-glow";
@@ -493,6 +538,9 @@ function animateJourneyHighlight(map: import("maplibre-gl").Map, on: boolean) {
 }
 
 export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSON.FeatureCollection) {
+  if (!map.hasImage(JOURNEY_SITE_ARROW_IMAGE) && data.features.some(feature => feature.properties?.recommended)) {
+    registerJourneySiteArrows(map);
+  }
   ensureJourneyLayers(map as unknown as MinimalMapLike, data);
   map.getSource<import("maplibre-gl").GeoJSONSource>(JOURNEY_SOURCE_ID)?.setData(data);
 

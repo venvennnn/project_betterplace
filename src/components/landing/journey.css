@@ -99,7 +99,7 @@
   font-weight: 800;
   white-space: nowrap;
 }
-.story-site-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+.story-site-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #29a7e5; }
 .story-scenes { position: relative; z-index: 1; pointer-events: none; }
 .story-screen {
   position: relative;

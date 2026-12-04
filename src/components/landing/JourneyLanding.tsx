@@ -181,7 +181,7 @@ export default function JourneyLanding({ fontClassName = "" }: { fontClassName?:
       const element = document.createElement("div");
       element.className = "story-site-tag";
       element.textContent = "Recommended site";
-      marker = new Marker({ element }).setLngLat(siteCentre).addTo(map);
+      marker = new Marker({ element, anchor: "top", offset: [0, 14] }).setLngLat(siteCentre).addTo(map);
     });
     return () => {
       live = false;
@@ -194,8 +194,10 @@ export default function JourneyLanding({ fontClassName = "" }: { fontClassName?:
     ? [{ route, profile: PROFILES[index]!, color: ROUTE_COLORS[index]! }]
     : []) ?? [], [routes]);
   const routeBounds = useMemo(() => boundsOf(comparison.flatMap(({ route }) => route.coordinates)), [comparison]);
-  const targets = { city: fitMap?.centre ?? DEFAULT_REGION.centre, home: home?.centre, shops: siteCentre, care: careBounds, accesslens: routeBounds };
-  useJourneyCamera(map, active, active ? targets[active] : undefined);
+  const targets = useMemo(() => ({
+    city: fitMap?.centre ?? DEFAULT_REGION.centre, home: home?.centre, shops: siteCentre, care: careBounds, accesslens: routeBounds,
+  }), [fitMap?.centre, home?.centre, siteCentre, careBounds, routeBounds]);
+  useJourneyCamera(map, active, targets);
   useJourneyRouteDots(map, active === "accesslens", comparison);
 
   const features = useMemo((): GeoJSON.FeatureCollection => {
@@ -206,9 +208,10 @@ export default function JourneyLanding({ fontClassName = "" }: { fontClassName?:
     }
     if (active === "shops" && shops.peak != null && shops.peak > 0) {
       for (const { cell, count } of shops.caféCells) {
-        if (count > 0) items.push(mapPoint(cell.centre, { cafeIntensity: Math.sqrt(count / shops.peak) }));
+        if (count > 0) items.push(blockPolygon(cell.h3, { cafeIntensity: Math.sqrt(count / shops.peak) }));
       }
     }
+    if (active === "shops" && siteCentre) items.push(mapPoint(siteCentre, { recommended: true }));
     if (active === "care") {
       for (const coordinates of care.coordinates) items.push(mapPoint(coordinates, { color: "#5536B0", pointRadius: 4 }));
     }
@@ -223,7 +226,7 @@ export default function JourneyLanding({ fontClassName = "" }: { fontClassName?:
       }
     }
     return { type: "FeatureCollection", features: items };
-  }, [active, fitMap, home, shops, care, graph, park, comparison]);
+  }, [active, fitMap, home, shops, siteCentre, care, graph, park, comparison]);
 
   const homeFeatures = home?.features;
   const clinics = homeFeatures?.clinics_800m;
