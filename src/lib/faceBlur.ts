@@ -15,14 +15,22 @@ interface FaceDetectorCtor {
   };
 }
 
-export async function blurFacesInBrowser(file: File): Promise<FaceBlurResult> {
+export function blurFacesInBrowser(file: File): Promise<FaceBlurResult> {
+  return preparePhoto(file, true);
+}
+
+export function resizePhotoForAnalysis(file: File): Promise<FaceBlurResult> {
+  return preparePhoto(file, false);
+}
+
+async function preparePhoto(file: File, blurFaces: boolean): Promise<FaceBlurResult> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return { ok: false, reason: "Face blurring requires a browser environment." };
   }
 
   const Detector = (window as unknown as { FaceDetector?: FaceDetectorCtor })
     .FaceDetector;
-  if (!Detector) {
+  if (blurFaces && !Detector) {
     return {
       ok: false,
       reason:
@@ -41,8 +49,11 @@ export async function blurFacesInBrowser(file: File): Promise<FaceBlurResult> {
     });
 
     const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth || img.width;
-    canvas.height = img.naturalHeight || img.height;
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    const scale = Math.min(1, 1600 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return { ok: false, reason: "Canvas rendering unavailable." };
@@ -50,8 +61,9 @@ export async function blurFacesInBrowser(file: File): Promise<FaceBlurResult> {
 
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const detector = new Detector({ fastMode: true, maxDetectedFaces: 20 });
-    const faces = await detector.detect(canvas);
+    const faces = blurFaces && Detector
+      ? await new Detector({ fastMode: true, maxDetectedFaces: 20 }).detect(canvas)
+      : [];
 
     for (const face of faces) {
       const { x, y, width, height } = face.boundingBox;
@@ -82,10 +94,9 @@ export async function blurFacesInBrowser(file: File): Promise<FaceBlurResult> {
   } catch (err) {
     return {
       ok: false,
-      reason:
-        err instanceof Error
-          ? `Face blurring failed (${err.message}). Photo not uploaded.`
-          : "Face blurring failed. Photo not uploaded.",
+      reason: err instanceof Error && err.message === "Could not decode image"
+        ? "Could not open this photo. Try a JPEG, PNG or WebP image."
+        : "Could not prepare the photo.",
     };
   } finally {
     if (objectUrl) URL.revokeObjectURL(objectUrl);

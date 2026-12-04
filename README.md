@@ -83,7 +83,7 @@ Copy `.env.example` to `.env.local` (never commit real keys):
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon public key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional server-side Supabase key |
 | `GEMINI_API_KEY` | Server-side Gemini API key used by `/api/ai/[feature]` |
-| `GEMINI_MODEL` | Optional Gemini model override (defaults to `gemini-2.5-flash`) |
+| `GEMINI_MODEL` | Optional model for other AI tools (defaults to `gemini-2.5-flash`). Cloud neighbourhood intake and barrier analysis use `gemini-3.8-flash` and require access to that model. |
 | `NEXT_PUBLIC_DEFAULT_REGION` | Default region ID (defaults to `klang-valley`) |
 
 ---

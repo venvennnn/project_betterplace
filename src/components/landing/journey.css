@@ -11,7 +11,6 @@
 .journey-chapters { position: relative; z-index: 2; margin-top: calc(var(--journey-header) - 100dvh); pointer-events: none; }
 .journey-scene { min-height: calc(100dvh - var(--journey-header)); display: flex; align-items: center; max-width: 80rem; margin: auto; padding: 4.5rem 1.5rem; scroll-margin-top: var(--journey-header); }
 .journey-card { position: relative; pointer-events: auto; width: min(100%, 35rem); padding: clamp(1.25rem, 3vw, 2rem); border: 1px solid rgba(255,255,255,.66); border-radius: 1rem; background: rgba(250,247,238,.68); backdrop-filter: blur(18px) saturate(1.2); box-shadow: 0 18px 48px #12161f20; color: var(--body); }
-.journey-card h1 { font-size: clamp(2.15rem, 4vw, 3.5rem); }
 .journey-card h2, .journey-pricing h2 { font-size: clamp(1.65rem, 3vw, 2.125rem); }
 .journey-card p, .journey-pricing p { margin: .65rem 0; }
 .journey-kicker, .journey-source { font-size: .78rem; font-weight: 600; color: var(--muted); }
@@ -19,33 +18,6 @@
 .journey-home .journey-kicker { color: var(--home-text); }
 .journey-shops .journey-kicker { color: var(--shops-text); }
 .journey-routes .journey-kicker { color: var(--route-blue); }
-.journey-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-top: .9rem; }
-.journey-shortcut {
-  display: grid;
-  grid-template-columns: auto minmax(0,1fr) auto;
-  align-items: center;
-  gap: .55rem;
-  background: rgba(255,255,255,.58);
-  border: 1px solid rgba(255,255,255,.68);
-  border-radius: .65rem;
-  padding: .5rem;
-  color: var(--ink);
-}
-.journey-shortcut:hover { background: rgba(255,255,255,.86); }
-.journey-shortcut-icon {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: .55rem;
-  color: var(--home-text);
-  background: var(--home-1);
-}
-.journey-shortcut-shop .journey-shortcut-icon { color: var(--shops-text); background: var(--shops-1); }
-.journey-shortcut-care .journey-shortcut-icon { color: var(--care-text); background: var(--care-1); }
-.journey-shortcut-walk .journey-shortcut-icon { color: var(--route-blue); background: #e5e9ff; }
-.journey-shortcut strong, .journey-shortcut small { display: block; }
-.journey-shortcut small { color: var(--body); line-height: 1.25; }
 .journey-links a, .journey-card > a:not(.btn) { font-weight: 700; text-decoration: underline; }
 
 .journey-drag-handle {
@@ -86,11 +58,6 @@
 .journey-footer a { color: inherit; text-decoration: underline; }
 @media (prefers-reduced-motion: no-preference) {
   .journey { scroll-behavior: smooth; }
-  .journey-hero { animation: journey-intro .6s ease-out both; }
-  .journey-grid > a { animation: journey-intro .5s ease-out both; }
-  .journey-grid > a:nth-child(2) { animation-delay: .08s; }
-  .journey-grid > a:nth-child(3) { animation-delay: .16s; }
-  .journey-grid > a:nth-child(4) { animation-delay: .24s; }
   @keyframes journey-intro { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 }
 @media (max-width: 680px) {
@@ -99,8 +66,6 @@
   .journey-pricing { grid-template-columns: 1fr; }
   .journey-place { top: .55rem; right: .55rem; }
   .journey-waypoints { bottom: .4rem; }
-  .journey-shortcut > svg:last-child { display: none; }
-  .journey-shortcut { grid-template-columns: auto minmax(0,1fr); }
 }
 
 .journey-heat-legend {

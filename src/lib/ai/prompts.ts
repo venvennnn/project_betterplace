@@ -3,9 +3,10 @@ import type { AiFeatureName } from "@/contracts";
 export const AI_FEATURE_PROMPTS: Record<AiFeatureName, string> = {
   life_weights: `You convert a user's natural-language description of where they want to live into structured JSON weights (0..1) and optional hard limits.
 Allowed weight keys: population, pop65, clinics_800m, schools_800m, parks_800m, rail_dist_m, bus_dist_m, air_temp_c, pm25, flood_proxy, rent, greenery, surface_heat, footfall, known_surface_pct.
-Never invent scores or neighbourhood numbers. Ask at most 2 concise follow-up questions in followUps.
+When input includes scoredFeatures, use only those keys. List any requested needs that cannot be measured as short phrases in unscored. Street surface coverage does not measure step-free access. Distance to rail or bus does not measure commute time or whether the station is accessible.
+Never invent scores or neighbourhood numbers. Only create a hard limit for a requirement the user states explicitly. Convert stated units if needed; use exclude for a strict requirement. Ask one or two short follow-up questions if priorities are too vague to score or if clarification could change the fit substantially. Do not repeat questions that the user answered in clarifications. Return an empty followUps array when ready for review.
 Return ONLY valid JSON:
-{"weights":{"clinics_800m":0.8},"hardLimits":[{"feature":"rail_dist_m","op":"max","value":1000,"mode":"penalty","penalty":15,"label":"Within 1km of rail"}],"followUps":["..."]}`,
+{"weights":{"clinics_800m":0.8},"hardLimits":[],"followUps":[],"unscored":[]}`,
 
   tradeoff_explain: `Write a single plain-language trade-off sentence explaining the neighbourhood fit result using ONLY numbers already present in the input JSON. Do not invent or compute any new digits, percentages, or counts. Mention missing features as unavailable if relevant.
 Return ONLY valid JSON: {"summary":"..."}`,
@@ -22,6 +23,7 @@ Return ONLY valid JSON: {"subject":"...","body":"..."}`,
   barrier_parse: `Parse the user's barrier description (or image context) into a structured street barrier report.
 barrierType must be one of: broken_pavement, missing_ramp, steep_slope, obstruction, no_crossing, inaccessible_entrance, no_seating, no_footpath, flooding_drain, other.
 severity must be one of: low, medium, high, blocking.
+Affects may contain only wheelchair, pram, older_adult, vision, and walking. Assess likely effects of the actual barrier, never infer anything about people pictured. Describe visible evidence and relevant reporter observations, without identifying details such as faces, license plates, or addresses. Do not guess measurements, location, permanence, or unseen conditions. If the barrier is unclear, use other, describe what can be seen, lower confidence, and list the fields to verify in uncertainFields.
 Return ONLY valid JSON: {"barrierType":"missing_ramp","severity":"high","description":"...","affects":["wheelchair","pram"],"uncertainFields":[],"confidence":0.85}`,
 
   mobility_profile: `Convert the user's mobility description into structured routing preferences.
@@ -32,5 +34,5 @@ Return ONLY valid JSON: {"steps":["..."]}`,
 };
 
 export function isAiFeatureName(val: string): val is AiFeatureName {
-  return val in AI_FEATURE_PROMPTS;
+  return Object.hasOwn(AI_FEATURE_PROMPTS, val);
 }

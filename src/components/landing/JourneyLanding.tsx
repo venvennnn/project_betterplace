@@ -9,6 +9,7 @@ import { SiteHeader } from "@/components/AppShell";
 import LazyCityMap from "@/components/LazyCityMap";
 import ProvenanceTable, { formatFeatureValue } from "@/components/ProvenanceTable";
 import DraggableJourneyCard from "./DraggableJourneyCard";
+import JourneyIntro from "./JourneyIntro";
 import { JourneyIcon } from "@/components/icons";
 import { runRoutingWorker } from "@/engine/routing/client";
 import { type RouteResult } from "@/engine/routing/dijkstra";
@@ -278,6 +279,7 @@ export default function JourneyLanding() {
     <SiteHeader />
 
     <main>
+      <JourneyIntro region={resources?.cells} />
       <div className="journey-stage">
         <div ref={stage} className="journey-map">
           <LazyCityMap cells={[]} valueKey="fit" palette={HOME_PALETTE} showColumns={false}
@@ -292,29 +294,6 @@ export default function JourneyLanding() {
           </nav>
         </div>
         <div className="journey-chapters">
-          <section id="chapter-city" className="journey-scene">
-            <DraggableJourneyCard className="journey-hero">
-              <p className="journey-kicker">BetterPlace · {CITY_NAME.toUpperCase()} · One living map</p>
-              <h1>Where to live.<br/>Where to open a shop.<br/>How to get there.</h1>
-              <p>Most maps only draw roads. BetterPlace brings together the data that shapes where we live, work, and move.</p>
-              <a href="#chapter-stay" className="btn btn-primary">Explore {CITY_NAME} <JourneyIcon kind="down" /></a>
-              <div className="journey-grid">
-                {([
-                  ["/home", "home", "Home", "Neighbourhood fit"],
-                  ["/shops", "shop", "Shops", "Café opportunities"],
-                  ["/care", "care", "Care", "Care access"],
-                  ["/access", "walk", "AccessLens", "Step-free routes"],
-                ] as const).map(([href, icon, label, description]) => (
-                  <Link href={href} key={href} className={`journey-shortcut journey-shortcut-${icon}`}>
-                    <span className="journey-shortcut-icon"><JourneyIcon kind={icon} /></span>
-                    <span><strong>{label}</strong><small>{description}</small></span>
-                    <JourneyIcon kind="arrow" />
-                  </Link>
-                ))}
-              </div>
-            </DraggableJourneyCard>
-          </section>
-
           <section id="chapter-stay" className="journey-scene">
             <DraggableJourneyCard className="journey-home">
               <p className="journey-kicker">Where to stay</p>

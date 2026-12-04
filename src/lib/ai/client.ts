@@ -107,12 +107,13 @@ export async function invokeAiFeature<T>(
     groundingInput?: unknown;
     imageBase64?: string;
     imageMimeType?: string;
+    cloudOnly?: boolean;
   }
 ): Promise<AiEnvelope<T | null>> {
   const started = Date.now();
 
   // Try on-device Prompt API first when no image binary is needed
-  if (!options.imageBase64) {
+  if (!options.imageBase64 && !options.cloudOnly) {
     const local = await tryOnDeviceInference<T>(
       feature,
       options.input,

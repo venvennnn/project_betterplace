@@ -11,11 +11,12 @@ import type {
 import { snapToNearestEdge } from "@/engine/routing/dijkstra";
 import { invokeAiFeature } from "@/lib/ai/client";
 import {
+  BARRIER_AFFECT_OPTIONS,
   BARRIER_SEVERITIES,
   BARRIER_TYPES,
   type BarrierParseAiOutput,
 } from "@/lib/ai/validator";
-import { blurFacesInBrowser } from "@/lib/faceBlur";
+import { blurFacesInBrowser, resizePhotoForAnalysis } from "@/lib/faceBlur";
 import { fetchRegionGraph } from "@/lib/regionData";
 import { submitBarrierReport } from "@/lib/reportsStore";
 import { DEFAULT_REGION } from "@/regions";
@@ -28,7 +29,22 @@ interface BarrierReportFlowProps {
   onSubmitted?: (report: BarrierReport) => void;
 }
 
-const AFFECT_OPTIONS = ["wheelchair", "pram", "older_adult", "vision", "walking"];
+const AFFECT_LABELS: Record<string, string> = {
+  wheelchair: "Wheelchair users",
+  pram: "People with prams",
+  older_adult: "Older adults",
+  vision: "People with low vision",
+  walking: "People walking",
+};
+
+function photoDataUrl(photo: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(photo);
+  });
+}
 
 export default function BarrierReportFlow({
   initialLng = DEFAULT_REGION.centre[0],
@@ -41,6 +57,8 @@ export default function BarrierReportFlow({
   );
   const [rawText, setRawText] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoAnalysisOptIn, setPhotoAnalysisOptIn] = useState(false);
+  const [offerUnblurred, setOfferUnblurred] = useState(false);
   const [optInPhotoUpload, setOptInPhotoUpload] = useState(false);
   const [blurWarning, setBlurWarning] = useState<string | null>(null);
 
@@ -141,43 +159,45 @@ export default function BarrierReportFlow({
     );
   }
 
-  async function handleAnalyzeReport() {
-    if (!rawText.trim() && !photoFile) {
-      setParseMessage("Describe the barrier or attach a photo first.");
+  async function handleAnalyzeReport(photo?: File, allowUnblurred = false) {
+    if (!rawText.trim() && !photo) {
+      setParseMessage("Describe the barrier or choose to analyse your photo.");
       return;
     }
     setParsing(true);
     setParseMessage(null);
+    setOfferUnblurred(false);
 
-    let imageBase64: string | undefined;
-    let imageMimeType: string | undefined;
-    if (photoFile && optInPhotoUpload) {
-      const buf = await photoFile.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let bin = "";
-      for (let i = 0; i < bytes.length; i++) {
-        bin += String.fromCharCode(bytes[i]!);
+    try {
+      let imageBase64: string | undefined;
+      if (photo) {
+        const prepared = allowUnblurred
+          ? await resizePhotoForAnalysis(photo)
+          : await blurFacesInBrowser(photo);
+        if (!prepared.ok || !prepared.blob) {
+          setParseMessage(allowUnblurred
+            ? prepared.reason ?? "Could not open the photo."
+            : "This browser couldn’t blur faces. You can use a photo without identifiable people or enter the details below.");
+          setOfferUnblurred(!allowUnblurred);
+          return;
+        }
+        imageBase64 = await photoDataUrl(prepared.blob);
       }
-      imageBase64 = btoa(bin);
-      imageMimeType = photoFile.type || "image/jpeg";
-    }
 
-    // Retry once on invalid JSON if first call fails validation
-    let res = await invokeAiFeature<BarrierParseAiOutput>("barrier_parse", {
-      input: { text: rawText || "Street barrier photo" },
-      imageBase64,
-      imageMimeType,
-    });
-
-    if (!res.data || !res.validationPassed) {
-      res = await invokeAiFeature<BarrierParseAiOutput>("barrier_parse", {
-        input: { text: rawText || "Street barrier photo" },
+      const res = await invokeAiFeature<BarrierParseAiOutput>("barrier_parse", {
+        input: { text: rawText.trim() },
+        imageBase64,
+        imageMimeType: imageBase64 ? "image/jpeg" : undefined,
+        cloudOnly: !!photo,
       });
-    }
+      if (!res.data || !res.validationPassed) {
+        setParseMessage(photo
+          ? "The photo couldn’t be analysed right now. Try again or fill in the report below."
+          : "AI parsing is unavailable right now. You can fill in the report below.");
+        if (!photo && rawText.trim() && !description.trim()) setDescription(rawText.trim());
+        return;
+      }
 
-    setParsing(false);
-
-    if (res.data && res.validationPassed) {
       setBarrierType(res.data.barrierType);
       setSeverity(res.data.severity);
       setDescription(res.data.description);
@@ -185,15 +205,11 @@ export default function BarrierReportFlow({
       setUncertainFields(res.data.uncertainFields);
       setConfidence(res.data.confidence);
       setAiSource(res.inferenceSource);
-    } else {
-      // Fallback: let user fill the form by hand
-      setAiSource(null);
-      if (rawText.trim() && !description.trim()) {
-        setDescription(rawText.trim());
-      }
-      setParseMessage(
-        "AI parsing unavailable — please review and fill the form below by hand."
-      );
+      setParseMessage(photo ? "Photo analysed. Review the suggested details below." : null);
+    } catch {
+      setParseMessage("Could not read the photo. Try a JPEG, PNG or WebP image.");
+    } finally {
+      setParsing(false);
     }
   }
 
@@ -205,6 +221,7 @@ export default function BarrierReportFlow({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (parsing || submitting) return;
     if (!description.trim()) {
       setSubmitResult("Please enter a short description before submitting.");
       return;
@@ -293,10 +310,10 @@ export default function BarrierReportFlow({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={handleAnalyzeReport}
+            onClick={() => void handleAnalyzeReport(photoAnalysisOptIn ? photoFile ?? undefined : undefined)}
             disabled={parsing}
           >
-            {parsing ? "Structuring..." : "Structure with AI"}
+            {parsing ? "Analysing…" : photoFile && photoAnalysisOptIn ? "Analyse photo" : "Structure with AI"}
           </button>
           <button
             type="button"
@@ -317,30 +334,50 @@ export default function BarrierReportFlow({
               accept="image/*"
               capture="environment"
               className="sr-only"
-              onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+              disabled={parsing || submitting}
+              onChange={(e) => {
+                const next = e.target.files?.[0];
+                if (!next) return;
+                setPhotoFile(next);
+                setOptInPhotoUpload(false);
+                setOfferUnblurred(false);
+                setParseMessage(null);
+                if (photoAnalysisOptIn) void handleAnalyzeReport(next);
+              }}
             />
           </label>
         </div>
 
-        {photoFile && (
-          <label
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 8,
-              fontSize: 12,
-              cursor: "pointer",
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={photoAnalysisOptIn}
+            disabled={parsing || submitting}
+            onChange={(e) => {
+              setPhotoAnalysisOptIn(e.target.checked);
+              setOfferUnblurred(false);
+              if (e.target.checked && photoFile) void handleAnalyzeReport(photoFile);
             }}
-          >
+          />
+          <span>Analyse attached photos with Gemini. Your browser tries to blur faces before sending a photo for analysis.</span>
+        </label>
+
+        {offerUnblurred && photoFile && photoAnalysisOptIn && (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={parsing || submitting}
+            onClick={() => void handleAnalyzeReport(photoFile, true)}>
+            Send this photo to Gemini without face blurring
+          </button>
+        )}
+
+        {photoFile && (
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
             <input
               type="checkbox"
               checked={optInPhotoUpload}
+              disabled={parsing || submitting}
               onChange={(e) => setOptInPhotoUpload(e.target.checked)}
             />
-            <span>
-              Opt in to upload photo (stays on your device unless checked; faces are
-              blurred in your browser first and upload aborts if blurring fails).
-            </span>
+            <span>Include the photo in the submitted report. This requires successful face blurring in your browser.</span>
           </label>
         )}
 
@@ -352,8 +389,11 @@ export default function BarrierReportFlow({
       </div>
 
       {/* Step 2 & 3: Review and edit structured fields */}
-      <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <fieldset disabled={parsing || submitting} className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10, margin: 0, minWidth: 0 }}>
         <span className="label-xs">2 · Review &amp; edit barrier details</span>
+        {uncertainFields.length > 0 && <p style={{ fontSize: 13 }}>
+          Double-check {uncertainFields.join(", ")} before submitting.
+        </p>}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div>
@@ -429,16 +469,17 @@ export default function BarrierReportFlow({
             Affects
           </span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {AFFECT_OPTIONS.map((opt) => (
+            {BARRIER_AFFECT_OPTIONS.map((opt) => (
               <button
                 key={opt}
                 type="button"
                 className={`btn btn-sm ${
                   affects.includes(opt) ? "btn-primary" : "btn-secondary"
                 }`}
+                aria-pressed={affects.includes(opt)}
                 onClick={() => toggleAffect(opt)}
               >
-                {opt}
+                {AFFECT_LABELS[opt]}
               </button>
             ))}
           </div>
@@ -519,7 +560,7 @@ export default function BarrierReportFlow({
             {submitResult}
           </p>
         )}
-      </div>
+      </fieldset>
     </form>
   );
 }

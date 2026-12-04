@@ -30,6 +30,8 @@ export const BARRIER_SEVERITIES: BarrierSeverity[] = [
   "blocking",
 ];
 
+export const BARRIER_AFFECT_OPTIONS = ["wheelchair", "pram", "older_adult", "vision", "walking"];
+
 /**
  * Extracts all numeric tokens (including integers and decimals) from string/number values,
  * ignoring object keys such as `clinics_800m`, `pop65`, or `pm25`.
@@ -94,6 +96,24 @@ export interface LifeWeightsAiOutput {
   weights: Partial<Record<NumericFeatureKey, number>>;
   hardLimits: HardLimit[];
   followUps: string[];
+  unscored?: string[];
+}
+
+function isShortText(value: unknown, maxLength: number): value is string {
+  return typeof value === "string" && !!value.trim() && value.length <= maxLength;
+}
+
+function isHardLimit(value: unknown): value is HardLimit {
+  if (!value || typeof value !== "object") return false;
+  const limit = value as Partial<HardLimit>;
+  return typeof limit.feature === "string" && NUMERIC_FEATURE_SET.has(limit.feature)
+    && (limit.op === "require_non_null" || (
+      (limit.op === "min" || limit.op === "max") && Number.isFinite(limit.value)
+    ))
+    && (limit.mode === "exclude" || limit.mode === "penalty")
+    && (limit.penalty === undefined || (typeof limit.penalty === "number"
+      && Number.isFinite(limit.penalty) && limit.penalty >= 0 && limit.penalty <= 100))
+    && isShortText(limit.label, 160);
 }
 
 export interface TradeoffExplainAiOutput {
@@ -150,7 +170,7 @@ export function validateAiFeaturePayload(
 
   switch (feature) {
     case "life_weights": {
-      if (!obj.weights || typeof obj.weights !== "object") {
+      if (!obj.weights || typeof obj.weights !== "object" || Array.isArray(obj.weights)) {
         return { valid: false, reason: "Missing weights object" };
       }
       for (const [k, v] of Object.entries(obj.weights as Record<string, unknown>)) {
@@ -166,6 +186,16 @@ export function validateAiFeaturePayload(
       }
       if (obj.followUps.length > 2) {
         return { valid: false, reason: "At most 2 follow-ups are allowed" };
+      }
+      if (!obj.followUps.every(question => isShortText(question, 300))) {
+        return { valid: false, reason: "Follow-ups must be short questions" };
+      }
+      if (obj.hardLimits.length > 15 || !obj.hardLimits.every(isHardLimit)) {
+        return { valid: false, reason: "Invalid hard limit" };
+      }
+      if (obj.unscored !== undefined && (!Array.isArray(obj.unscored)
+        || obj.unscored.length > 12 || !obj.unscored.every(item => isShortText(item, 160)))) {
+        return { valid: false, reason: "Invalid unscored needs" };
       }
       return { valid: true };
     }
@@ -216,8 +246,9 @@ export function validateAiFeaturePayload(
       if (typeof obj.description !== "string" || !obj.description.trim()) {
         return { valid: false, reason: "Missing description" };
       }
-      if (!Array.isArray(obj.affects) || !Array.isArray(obj.uncertainFields)) {
-        return { valid: false, reason: "affects and uncertainFields must be arrays" };
+      if (!Array.isArray(obj.affects) || !obj.affects.every(item => BARRIER_AFFECT_OPTIONS.includes(item))
+        || !Array.isArray(obj.uncertainFields) || !obj.uncertainFields.every(item => isShortText(item, 100))) {
+        return { valid: false, reason: "Invalid affects or uncertainFields" };
       }
       if (
         typeof obj.confidence !== "number" ||

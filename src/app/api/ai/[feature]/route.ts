@@ -11,6 +11,7 @@ interface GeminiBody {
 }
 
 async function callGemini(
+  model: string,
   systemInstruction: string,
   userPayload: string,
   imageBase64?: string,
@@ -20,10 +21,9 @@ async function callGemini(
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  )}:generateContent`;
 
   const parts: Array<Record<string, unknown>> = [{ text: userPayload }];
   if (imageBase64 && imageMimeType) {
@@ -37,7 +37,8 @@ async function callGemini(
 
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       systemInstruction: {
         parts: [{ text: systemInstruction }],
@@ -51,8 +52,7 @@ async function callGemini(
   });
 
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini error ${res.status}: ${errText.slice(0, 200)}`);
+    throw new Error(`Gemini returned HTTP ${res.status} for ${model}`);
   }
 
   const json = (await res.json()) as GeminiBody;
@@ -96,6 +96,7 @@ export async function POST(
   let body: { input?: unknown; groundingInput?: unknown; imageBase64?: string; imageMimeType?: string };
   try {
     body = (await req.json()) as typeof body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected object");
   } catch {
     return NextResponse.json(
       {
@@ -110,6 +111,21 @@ export async function POST(
   }
 
   const sysPrompt = AI_FEATURE_PROMPTS[feature];
+  const model = feature === "life_weights" || feature === "barrier_parse"
+    ? "gemini-3.8-flash"
+    : process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  if (body.imageBase64 !== undefined || body.imageMimeType !== undefined) {
+    if (
+      feature !== "barrier_parse" ||
+      typeof body.imageBase64 !== "string" ||
+      !body.imageBase64.length ||
+      body.imageBase64.length > 4_000_000 ||
+      typeof body.imageMimeType !== "string" ||
+      !["image/jpeg", "image/png", "image/webp"].includes(body.imageMimeType)
+    ) {
+      return NextResponse.json({ validationPassed: false, error: "Invalid or oversized barrier photo." }, { status: 400 });
+    }
+  }
   const serializedInput =
     typeof body.input === "string" ? body.input : JSON.stringify(body.input ?? {});
 
@@ -122,6 +138,7 @@ export async function POST(
           : `${serializedInput}\n\nPrevious output failed validation (${lastReason}). Return strictly valid JSON adhering to all constraints.`;
 
       const parsed = await callGemini(
+        model,
         sysPrompt,
         promptInput,
         body.imageBase64,
