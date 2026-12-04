@@ -201,6 +201,7 @@ export default function LandingInteractive() {
       <header className="app-header">
         <BrandLogo />
         <nav
+          id="sign-in"
           aria-label="Marketing navigation"
           style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}
         >

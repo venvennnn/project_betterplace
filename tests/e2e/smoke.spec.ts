@@ -1,10 +1,19 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("BetterPlace smoke tests", () => {
-  test("landing page loads, lazy-loads map canvas, and switches hero tabs", async ({
+  test("front page shows the city journey and links to the existing tools", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: /Where to live/i })).toBeVisible();
+    const tools = page.getByRole("navigation", { name: "BetterPlace tools" });
+    await expect(tools.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
+    await expect(tools.getByRole("link", { name: "Care" })).toHaveAttribute("href", "/care");
+    await expect(tools.getByRole("link", { name: "Explore all products" })).toHaveAttribute("href", "/explore");
+  });
+
+  test("product overview loads its map and switches hero tabs", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/explore");
     await expect(
       page.getByRole("heading", {
         name: /One map of the city\. Every question about where\./i,
