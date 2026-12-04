@@ -1,6 +1,12 @@
 import type { PedestrianGraph, RegionCells } from "@/contracts";
 import { getRegion } from "@/regions";
 
+const bundledGraphRegions = new WeakMap<PedestrianGraph, string>();
+
+export function getBundledGraphRegion(graph: PedestrianGraph): string | undefined {
+  return bundledGraphRegions.get(graph);
+}
+
 export interface LoadedRegionData {
   cells: RegionCells | null;
   graph: PedestrianGraph | null;
@@ -37,9 +43,17 @@ export async function fetchRegionGraph(
 ): Promise<{ data: PedestrianGraph | null; reason: string | null }> {
   const region = getRegion(regionId);
   try {
-    const res = await fetch(`/data/${encodeURIComponent(region.id)}/graph.json`, {
-      cache: "no-store",
-    });
+    const path = `/data/${encodeURIComponent(region.id)}/graph.json`;
+    if (typeof DecompressionStream !== "undefined") {
+      const compressed = await fetch(`${path}.gz`);
+      if (compressed.ok && compressed.body) {
+        const stream = compressed.body.pipeThrough(new DecompressionStream("gzip"));
+        const json = (await new Response(stream).json()) as PedestrianGraph;
+        bundledGraphRegions.set(json, region.id);
+        return { data: json, reason: null };
+      }
+    }
+    const res = await fetch(path, { cache: "no-store" });
     if (!res.ok) {
       return {
         data: null,

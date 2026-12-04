@@ -1,8 +1,10 @@
 import {
   executeRoutingTask,
+  type RoutingWorkerMessage,
   type RoutingWorkerRequest,
   type RoutingWorkerResponse,
 } from "./worker";
+import { getBundledGraphRegion } from "@/lib/regionData";
 
 let workerInstance: Worker | null = null;
 let seq = 0;
@@ -55,11 +57,22 @@ export async function runRoutingWorker<T>(
   if (!worker) {
     return executeRoutingTask(req) as T;
   }
+  const { graph, ...task } = req;
+  const graphRegion = getBundledGraphRegion(graph);
+  // Let the worker load the full regional graph once instead of cloning it per request.
+  const message: RoutingWorkerMessage = graphRegion
+    ? { ...task, graphRegion } as RoutingWorkerMessage
+    : req;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, {
       resolve: (val) => resolve(val as T),
       reject,
     });
-    worker.postMessage(req);
+    try {
+      worker.postMessage(message);
+    } catch (error) {
+      pending.delete(id);
+      reject(error);
+    }
   });
 }

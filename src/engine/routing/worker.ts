@@ -4,6 +4,7 @@ import type {
   PedestrianGraph,
   PoiKind,
 } from "@/contracts";
+import { fetchRegionGraph } from "@/lib/regionData";
 import { findRoute, multiSourceCost, type RouteResult } from "./dijkstra";
 import {
   coverage,
@@ -79,6 +80,27 @@ export type RoutingWorkerResponse =
   | { id: string; ok: true; result: unknown }
   | { id: string; ok: false; error: string };
 
+type RoutingTask<T = RoutingWorkerRequest> = T extends RoutingWorkerRequest
+  ? Omit<T, "graph"> & { graphRegion: string }
+  : never;
+
+export type RoutingWorkerMessage = RoutingWorkerRequest | RoutingTask;
+
+const regionalGraphs = new Map<string, Promise<PedestrianGraph>>();
+
+function loadRegionalGraph(region: string): Promise<PedestrianGraph> {
+  const existing = regionalGraphs.get(region);
+  if (existing) return existing;
+
+  const pending = fetchRegionGraph(region).then(({ data, reason }) => {
+    if (data) return data;
+    regionalGraphs.delete(region);
+    throw new Error(reason ?? "Unable to load the walking graph.");
+  });
+  regionalGraphs.set(region, pending);
+  return pending;
+}
+
 export function executeRoutingTask(req: RoutingWorkerRequest): unknown {
   switch (req.type) {
     case "route": {
@@ -143,16 +165,19 @@ export function executeRoutingTask(req: RoutingWorkerRequest): unknown {
   }
 }
 
-if (typeof self !== "undefined" && "postMessage" in self && typeof window === "undefined") {
-  self.onmessage = (event: MessageEvent<RoutingWorkerRequest>) => {
-    const req = event.data;
+if (typeof self !== "undefined" && "importScripts" in self) {
+  self.onmessage = async (event: MessageEvent<RoutingWorkerMessage>) => {
+    const task = event.data;
     try {
+      const req = "graphRegion" in task
+        ? { ...task, graph: await loadRegionalGraph(task.graphRegion) }
+        : task;
       const result = executeRoutingTask(req);
       const response: RoutingWorkerResponse = { id: req.id, ok: true, result };
       self.postMessage(response);
     } catch (err) {
       const response: RoutingWorkerResponse = {
-        id: req.id,
+        id: task.id,
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       };

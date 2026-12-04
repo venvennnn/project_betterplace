@@ -90,6 +90,8 @@ Copy `.env.example` to `.env.local` (never commit real keys):
 
 ## Data Sources and Licences
 
+The bundled Klang Valley assets use OpenStreetMap for walkways and amenities, including the 3 December 2026 Geofabrik extract for amenities, and Open-Meteo for temperature and PM2.5. [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [Geofabrik extract](https://download.geofabrik.de/asia/malaysia-singapore-brunei.html)
+
 | Dataset | Use | Grain | Licence / Attribution |
 |---|---|---|---|
 | **OpenStreetMap** | Streets, sidewalks, steps, surfaces, clinics, schools, parks, shops, transit | Point / edge → H3 res 8 | ODbL — OpenStreetMap contributors |
@@ -115,5 +117,7 @@ Fields that remain `null` until an authoritative feed is supplied:
 
 ## Deployment (Vercel + Supabase)
 
-1. Apply `supabase/migrations/001_accesslens.sql` to your Supabase Postgres + PostGIS database, enable **Anonymous Sign-Ins** in Supabase Auth, and create a `barrier-photos` storage bucket.
-2. Deploy this repository to **Vercel** (`npm run build`), adding the environment variables from `.env.example` in Vercel project settings.
+1. Generate the Klang Valley pedestrian graph and H3 cells using the pipeline commands above. Package the graph with `gzip -n -c public/data/klang-valley/graph.json > public/data/klang-valley/graph.json.gz`. Include `graph.json.gz` and `cells.json` in the deployed Git revision. Keep the uncompressed graph outside the deployment input.
+2. Apply the SQL files in `supabase/migrations/` in order to your Supabase project and enable **Anonymous Sign-Ins**. The second migration creates the public `barrier-photos` bucket for new installations and restricts uploads to the signed-in reporter’s folder. If you already created the bucket, confirm its visibility is appropriate for the app’s public photo URLs and review its existing policies.
+3. Import the repository root in Vercel with the **Next.js** preset and `npm run build`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` before building. Set the server-side `GEMINI_API_KEY` to enable Gemini. Keep server keys out of `NEXT_PUBLIC_*` variables.
+4. On the deployed site, confirm `/data/klang-valley/graph.json.gz` and `/data/klang-valley/cells.json` return HTTP 200 and that AccessLens computes a walking route. Verify an anonymous report and photo upload against the configured Supabase project, and check an AI request if Gemini is enabled.
