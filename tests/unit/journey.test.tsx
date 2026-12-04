@@ -62,7 +62,7 @@ describe("data-backed City Journey", () => {
     expect(screen.queryByText("Grade data unavailable")).not.toBeInTheDocument();
     const renderedMetrics = Array.from(container.querySelectorAll("dd"), node => node.textContent);
     const minutes = Number((route.totalDistanceM / SHORTEST_WALK_PROFILE.speedMps / 60).toFixed(1));
-    expect(renderedMetrics).toEqual([`${route.totalDistanceM} m`, `${minutes} min at ${SHORTEST_WALK_PROFILE.speedMps} m/s`, "1", "0"]);
+    expect(renderedMetrics).toEqual([`${route.totalDistanceM} m`, `${minutes} min at ${SHORTEST_WALK_PROFILE.speedMps} m/s`, "1", "0", "0"]);
   });
 
   it("hides null feeds and renders numbers from the fixture and its computed results", async () => {
