@@ -83,3 +83,8 @@ python -m pipeline.build_cells --region klang-valley --graph public/data/klang-v
 
 
 
+
+## Data-backed City Journey
+
+- Added an OSM POI builder, including English-name preference, unnamed POIs, H3 indexing, and classification fixtures. The builder was verified against the Geofabrik-derived Klang Valley XML extract from onboarding. Overpass returned HTTP 503 during verification, so the generated POI file is excluded from the commit.
+- Refresh with `python -m pipeline.build_pois --region klang-valley --osm-file path/to/extract.osm`, or omit `--osm-file` to query Overpass.

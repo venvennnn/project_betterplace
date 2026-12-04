@@ -69,3 +69,27 @@ export async function fetchRegionGraph(
     };
   }
 }
+
+export interface RegionPoi {
+  id: string;
+  kind: string;
+  name: string | null;
+  lng: number;
+  lat: number;
+  h3: string;
+}
+
+export interface RegionPois {
+  meta: { source: string; built: string; bbox: number[] };
+  pois: RegionPoi[];
+}
+
+export async function fetchRegionPois(regionId: string): Promise<RegionPois | null> {
+  try {
+    const region = getRegion(regionId);
+    const response = await fetch(`/data/${encodeURIComponent(region.id)}/pois.json`);
+    return response.ok ? (await response.json()) as RegionPois : null;
+  } catch {
+    return null;
+  }
+}
