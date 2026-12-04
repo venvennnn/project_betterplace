@@ -18,7 +18,7 @@ import { fetchRegionCells, fetchRegionGraph, fetchRegionPois, type RegionPoi, ty
 import { HOME_PALETTE, ROUTE_BLUE } from "@/palettes";
 import { DEFAULT_REGION } from "@/regions";
 import { CHAPTERS, ROUTE_ORIGINS, ROUTE_DESTINATION } from "./chapters";
-import { connectedSources, nearestPoi, routeFacts, selectHomeCells, selectShops, shopBadge } from "./journeyData";
+import { connectedSources, isPoorFit, nearestPoi, routeFacts, selectHomeCells, selectShops, shopBadge } from "./journeyData";
 import { useJourneyCamera } from "./useJourneyCamera";
 import { useJourneyRouteDetails, ROUTE_COLORS } from "./useJourneyRouteDetails";
 import "./journey.css";
@@ -33,6 +33,7 @@ const EMPTY_POIS: RegionPoi[] = [];
 const SITE_COLOR = "#b9740b";
 const RECOMMENDED_COLOR = "#29a7e5";
 const HOME_COLOR = "#127c6c";
+const POOR_FIT_COLOR = "#d6342c";
 const format = (value: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value);
 type Coordinate = [number, number];
 type GraphBundle = { graph: PedestrianGraph; reports: BarrierReport[]; reportsAvailable: boolean };
@@ -91,6 +92,7 @@ export function RouteCard({ profile, route, shortest, graph, reports, reportsAva
       <div><dt>Length</dt><dd>{format(route.totalDistanceM)} m</dd></div>
       <div><dt>Travel time</dt><dd>{format(route.totalDistanceM / profile.speedMps / 60)} min at {profile.speedMps} m/s</dd></div>
       <div><dt>Edges with stairs</dt><dd>{facts.steps}</dd></div>
+      {reportsAvailable && <div><dt>Reviewed barriers on route</dt><dd>{facts.barriersOnRoute}</dd></div>}
       {reportsAvailable && shortest?.found && <div><dt>Reviewed barriers avoided</dt><dd>{facts.avoided}</dd></div>}
     </dl>
     <Source name={graph.meta.source} date={graph.meta.built} />
@@ -150,6 +152,11 @@ export default function JourneyLanding() {
 
   const profile = PROFILES[routeTab]!;
   const route = routes[routeTab];
+  const routeIssues = useMemo(() => {
+    if (!bundle || !route?.found) return null;
+    const facts = routeFacts(bundle.graph, route, null, bundle.reports);
+    return facts.steps + facts.barriersOnRoute;
+  }, [bundle, route]);
   const origins = useMemo(() => bundle?.graph.pois.filter(poi => ROUTE_ORIGINS.some(id => id === poi.id) && poi.name) ?? [], [bundle]);
   const endpoints = useMemo(() => bundle ? [
     bundle.graph.pois.find(poi => poi.id === routeStart),
@@ -196,6 +203,7 @@ export default function JourneyLanding() {
   }, [cells]);
   const cafePois = useMemo(() => pois.filter(poi => poi.kind === "cafe"), [pois]);
   const chosen = home[homeTab];
+  const chosenColor = isPoorFit(chosen?.fit.score ?? null) ? POOR_FIT_COLOR : HOME_COLOR;
   const site = shops.site?.cell;
   const chosenRail = chosen && nearestPoi(pois, chosen.cell.centre, ["rail_station"]);
   const siteRail = site && nearestPoi(pois, site.centre, ["rail_station"]);
@@ -220,10 +228,10 @@ export default function JourneyLanding() {
   const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
     const features: GeoJSON.Feature[] = [];
     if (active === 1 && chosen) {
-      features.push(polygon(chosen.cell.h3, HOME_COLOR, true));
+      features.push(polygon(chosen.cell.h3, chosenColor, true));
       for (const kinds of [["clinic", "hospital", "doctors"], ["park"]]) {
         const poi = nearestPoi(pois, chosen.cell.centre, kinds);
-        if (poi) features.push(point([poi.lng, poi.lat], HOME_COLOR, poi.name));
+        if (poi) features.push(point([poi.lng, poi.lat], chosenColor, poi.name));
       }
     }
     if (active === 2) {
@@ -254,7 +262,7 @@ export default function JourneyLanding() {
       });
     }
     return { type: "FeatureCollection", features };
-  }, [active, cafeHeat, cafePois, chosen, drawableRoutes, endpoints, pois, shopTab, shops, site]);
+  }, [active, cafeHeat, cafePois, chosen, chosenColor, drawableRoutes, endpoints, pois, shopTab, shops, site]);
 
   const chapter = CHAPTERS[active]!;
   const place = active === 1 ? chosen?.cell.h3
@@ -307,18 +315,18 @@ export default function JourneyLanding() {
 
           <section id="chapter-stay" className="journey-scene">
             <DraggableJourneyCard className="journey-home">
-              <p className="journey-kicker">Where to stay</p>
+              <p className="journey-kicker">Deciding where you want to stay?</p>
               <h2>Same park. Different blocks. Very different lives.</h2>
               <p>Compare nearby blocks using the family fit preset, with access to parks, clinics and transit shown alongside air quality.</p>
               {!resources ? <Loading /> : !resources.cells || !chosen ? null :
-                <Tabs id="Residential cells" options={home.map(({ fit }, index) => <span className="journey-cell-tab">
+                <Tabs id="Residential cells" options={home.map(({ fit }, index) => <span className={`journey-cell-tab${isPoorFit(fit.score) ? " journey-cell-tab-poor" : ""}`}>
                   Cell {String.fromCharCode(65 + index)}
-                  {fit.score != null && <span className="journey-fit-circle" style={{ "--fit": `${fit.score}%` } as CSSProperties}>
+                  {fit.score != null && <span className="journey-fit-circle" style={{ "--fit": `${fit.score}%`, animationDelay: `${index * .12}s` } as CSSProperties}>
                     <span>{format(fit.score)}%</span>
                   </span>}
                 </span>)}
                   selected={homeTab} onChange={setHomeTab}>
-                  <div className="journey-detail">
+                  <div className="journey-detail journey-swap" key={chosen.cell.h3}>
                     {chosenRail?.name && <p><strong>Nearest station</strong> · {chosenRail.name}</p>}
                     <ProvenanceTable cell={chosen.cell} meta={resources.cells.meta} highlightKeys={[...HOME_FEATURES]} hideMissing />
                     <Source name={resources.pois?.meta.source} date={resources.pois?.meta.built} />
@@ -330,7 +338,7 @@ export default function JourneyLanding() {
 
           <section id="chapter-coffee" className="journey-scene">
             <DraggableJourneyCard className="journey-shops">
-              <p className="journey-kicker">Open a shop</p>
+              <p className="journey-kicker">Deciding where to open your next shop?</p>
               <h2>Don’t open where the hype is. Open where the gap is.</h2>
               <p>Compare mapped café clusters with a site selected for low competition and nearby transit.</p>
               {!resources ? <Loading /> : !resources.cells ? null :
@@ -360,8 +368,11 @@ export default function JourneyLanding() {
 
           <section id="chapter-routes" ref={routeChapter} className="journey-scene">
             <DraggableJourneyCard className="journey-routes">
-              <p className="journey-kicker">Walk freely</p>
-              <h2>The same trip can feel very different.</h2>
+              <p className="journey-kicker">Deciding which route to take?</p>
+              <h2 className="journey-swap" key={`${routeStart}-${routeTab}-${routeIssues ?? "none"}`}>{routeIssues == null
+                ? "The same trip can feel very different."
+                : routeIssues === 0 ? "No issues on this route."
+                : <>There {routeIssues === 1 ? "is" : "are"} <span className="journey-issue-count">{routeIssues}</span> issue{routeIssues === 1 ? "" : "s"} on this route.</>}</h2>
               <p>Compare four routes through the street network. Hover or tap a line for trip details.</p>
               {origins.length > 1 && <label className="journey-route-start">Start from
                 <select value={routeStart} onChange={event => { setRoutes([]); setShortest(null); setRouteStart(event.target.value); }}>

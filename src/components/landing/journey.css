@@ -168,7 +168,9 @@
   width: 3rem;
   height: 3rem;
   border-radius: 50%;
-  background: conic-gradient(var(--home-4) var(--fit), #d8e3df 0);
+  --fit-color: var(--home-4);
+  --fit-shown: var(--fit);
+  background: conic-gradient(var(--fit-color) var(--fit-shown), #d8e3df 0);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -194,3 +196,22 @@
 }
 .journey-map-popup { font-family: var(--font-sans); }
 .journey-map-popup p { margin: .35rem 0; }
+
+/* Poor-fit blocks (50s) read red. */
+.journey-cell-tab-poor .journey-fit-circle { --fit-color: #d6342c; }
+.journey-cell-tab-poor .journey-fit-circle > span { color: #b3221b; font-weight: 800; }
+.journey-issue-count { display: inline-block; color: var(--barrier-text); }
+
+@property --fit-shown { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@media (prefers-reduced-motion: no-preference) {
+  .journey-fit-circle { animation: journey-fit-sweep 1.1s cubic-bezier(.2,.8,.2,1) both; }
+  .journey-fit-circle > span { animation: journey-intro .5s .35s ease-out both; }
+  .journey-tabs button { transition: transform .18s ease, background-color .18s ease, color .18s ease; }
+  .journey-tabs button:hover { transform: translateY(-2px); }
+  .journey-cell-tab-poor .journey-fit-circle { animation: journey-fit-sweep 1.1s cubic-bezier(.2,.8,.2,1) both, journey-poor-pulse 2.2s 1.2s ease-in-out infinite; }
+  .journey-swap { animation: journey-intro .45s ease-out both; }
+  .journey-issue-count { animation: journey-pop .5s .15s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes journey-fit-sweep { from { --fit-shown: 0%; } to { --fit-shown: var(--fit); } }
+  @keyframes journey-poor-pulse { 0%, 100% { box-shadow: 0 0 0 0 #d6342c00; } 50% { box-shadow: 0 0 0 6px #d6342c2e; } }
+  @keyframes journey-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+}

@@ -5,11 +5,24 @@ import { haversineMeters, type RouteResult } from "@/engine/routing/dijkstra";
 import { rankShopSites } from "@/engine/shops";
 import type { RegionPoi } from "@/lib/regionData";
 
+/** Score bands the landing compares: a strong, a middling and a weak block. */
+export const HOME_BANDS = [80, 70, 50] as const;
+
 export function selectHomeCells(cells: H3Cell[], centre: readonly [number, number]) {
   const preset = HOME_PRESETS[0]!;
-  const ranked = cells
-    .filter(({ centre: [lng, lat] }) => haversineMeters(...centre, lng, lat) <= 1200)
-    .map(cell => ({ cell, fit: computeFit(cell.features, preset.weights, preset.hardLimits) }))
+  const scored = cells
+    .map(cell => ({ cell, fit: computeFit(cell.features, preset.weights, preset.hardLimits), distance: haversineMeters(...centre, ...cell.centre) }))
+    .filter(item => item.distance <= 4000)
+    .sort((a, b) => a.distance - b.distance || a.cell.h3.localeCompare(b.cell.h3));
+  // The nearest cell whose fit falls in each band (80s, 70s, 50s).
+  const banded = HOME_BANDS.map(band => scored.find(({ fit }) => fit.score != null && fit.score >= band && fit.score < band + 10));
+  if (banded.every(item => item !== undefined)) return banded.map(({ cell, fit }) => ({ cell, fit }));
+  return fallbackHomeCells(scored.filter(item => item.distance <= 1200));
+}
+
+function fallbackHomeCells(nearby: { cell: H3Cell; fit: ReturnType<typeof computeFit> }[]) {
+  const ranked = nearby
+    .map(({ cell, fit }) => ({ cell, fit }))
     .sort((a, b) => (b.fit.score ?? -1) - (a.fit.score ?? -1) || a.cell.h3.localeCompare(b.cell.h3));
   const [top, ...others] = ranked;
   if (!top) return [];
@@ -24,6 +37,9 @@ export function selectHomeCells(cells: H3Cell[], centre: readonly [number, numbe
     ?? others.find(item => item !== tradeoff);
   return [top, tradeoff, lower].filter(item => item !== undefined);
 }
+
+/** Below 60 a block is a poor fit for the preset, shown in red. */
+export const isPoorFit = (score: number | null) => score != null && score < 60;
 
 export function selectShops(cells: H3Cell[]) {
   const ordered = [...cells].sort((a, b) => a.h3.localeCompare(b.h3));
@@ -67,6 +83,7 @@ export function routeFacts(
   return {
     steps: route.steps.filter(step => step.steps).length,
     unknownSurfacePct: route.totalDistanceM ? Math.min(100, 100 * unknownDistance / route.totalDistanceM) : 0,
+    barriersOnRoute: reports.filter(report => report.status === "reviewed" && report.edge_id && routeIds.has(report.edge_id)).length,
     avoided: reports.filter(report => report.status === "reviewed" && report.edge_id
       && shortestIds.has(report.edge_id) && !routeIds.has(report.edge_id)).length,
     routeEdges,

@@ -410,19 +410,26 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   }, labels);
   map.addLayer({
     id: "journey-zone", source: JOURNEY_SOURCE_ID, type: "fill",
-    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]]],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]], ["!=", ["get", "highlight"], true]],
     paint: { "fill-color": color, "fill-opacity": 0.36 },
   }, labels);
   map.addLayer({
     id: "journey-outline", source: JOURNEY_SOURCE_ID, type: "line",
-    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]]],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]], ["!=", ["get", "highlight"], true]],
     paint: { "line-color": color, "line-width": 2 },
   }, labels);
+  // Selected cell: border only, with a soft pulsing halo (see animateJourneyHighlight).
+  const highlighted = ["==", ["get", "highlight"], true];
   map.addLayer({
-    id: "journey-cell-highlight", source: JOURNEY_SOURCE_ID, type: "fill-extrusion",
-    filter: ["==", ["get", "highlight"], true],
-    paint: { "fill-extrusion-color": color, "fill-extrusion-height": 12, "fill-extrusion-opacity": 0.45 },
-  }, labels);
+    id: JOURNEY_HIGHLIGHT_GLOW, source: JOURNEY_SOURCE_ID, type: "line", filter: highlighted,
+    layout: { "line-join": "round" },
+    paint: { "line-color": color, "line-width": 10, "line-blur": 6, "line-opacity": 0.35 },
+  });
+  map.addLayer({
+    id: "journey-cell-highlight", source: JOURNEY_SOURCE_ID, type: "line", filter: highlighted,
+    layout: { "line-join": "round" },
+    paint: { "line-color": color, "line-width": 4 },
+  });
   const selectedRoute = ["has", "profile"];
   const routeOffset = ["coalesce", ["get", "offset"], 0];
   map.addLayer({
@@ -505,34 +512,33 @@ function registerJourneySiteArrows(map: import("maplibre-gl").Map) {
   map.addImage(JOURNEY_SITE_ARROW_IMAGE, paint.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
 }
 
+const JOURNEY_HIGHLIGHT_GLOW = "journey-cell-glow";
+const highlightFrames = new WeakMap<object, number>();
+
+function animateJourneyHighlight(map: import("maplibre-gl").Map, on: boolean) {
+  const frame = highlightFrames.get(map);
+  if (!on || typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    highlightFrames.delete(map);
+    return;
+  }
+  if (frame !== undefined) return;
+  const start = performance.now();
+  const tick = (now: number) => {
+    if (!map.getLayer(JOURNEY_HIGHLIGHT_GLOW)) { highlightFrames.delete(map); return; }
+    const wave = (Math.sin((now - start) / 450) + 1) / 2;
+    map.setPaintProperty(JOURNEY_HIGHLIGHT_GLOW, "line-width", 6 + wave * 12);
+    map.setPaintProperty(JOURNEY_HIGHLIGHT_GLOW, "line-opacity", 0.55 - wave * 0.4);
+    highlightFrames.set(map, requestAnimationFrame(tick));
+  };
+  highlightFrames.set(map, requestAnimationFrame(tick));
+}
+
 export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSON.FeatureCollection) {
   if (!map.hasImage(JOURNEY_SITE_ARROW_IMAGE)) registerJourneySiteArrows(map);
   ensureJourneyLayers(map as unknown as MinimalMapLike, data);
   map.getSource<import("maplibre-gl").GeoJSONSource>(JOURNEY_SOURCE_ID)?.setData(data);
 
-  const building = map.getStyle().layers.find(layer => layer.id === BUILDING_3D_LAYER_ID);
-  if (building?.type !== "fill-extrusion" || !building["source-layer"]) return;
-  const highlight = data.features.find(feature => feature.properties?.highlight && feature.geometry.type === "Polygon");
-  const id = "journey-building-highlight";
-  if (highlight?.geometry.type !== "Polygon") {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
-    return;
-  }
-  const filter: import("maplibre-gl").FilterSpecification = ["within", highlight.geometry];
-  if (map.getLayer(id)) {
-    map.setFilter(id, filter);
-    map.setLayoutProperty(id, "visibility", "visible");
-  } else {
-    const labels = firstBaseLabel(map.getStyle().layers as MinimalMapStyleLayer[]);
-    map.addLayer({
-      id, type: "fill-extrusion", source: building.source, "source-layer": building["source-layer"],
-      filter,
-      paint: {
-        "fill-extrusion-color": "#127c6c",
-        "fill-extrusion-base": ["coalesce", ["get", "render_height"], 0],
-        "fill-extrusion-height": ["+", ["coalesce", ["get", "render_height"], 0], 8],
-        "fill-extrusion-opacity": 0.85,
-      },
-    }, labels);
-  }
+  const highlighted = data.features.some(feature => feature.properties?.highlight);
+  animateJourneyHighlight(map, highlighted);
 }
