@@ -1,24 +1,18 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { JOURNEY_PROGRESS_ID } from "@/components/cityMapLayers";
-import { haversineMeters } from "@/engine/routing/dijkstra";
+import type { Map as MapLibreMap } from "maplibre-gl";
 import { CHAPTERS } from "./chapters";
 
 type Coordinate = [number, number];
-type Walker = { coordinates: Coordinate[]; speed: number; pauses: Coordinate[] };
 
 export function useJourneyCamera(
   map: MapLibreMap | null,
   stage: RefObject<HTMLDivElement | null>,
   interactive: boolean,
-  walker: Walker | null,
   homeCentre?: Coordinate,
   routeBounds?: [Coordinate, Coordinate],
   shopCentre?: Coordinate,
 ) {
   const [active, setActive] = useState(0);
-  const walkerRef = useRef(walker);
-  walkerRef.current = walker;
   const focusRef = useRef({ homeCentre, routeBounds, shopCentre });
   focusRef.current = { homeCentre, routeBounds, shopCentre };
   useEffect(() => {
@@ -29,7 +23,6 @@ export function useJourneyCamera(
     let last = 0;
     let activeChapter = -1;
     let previousCentre: readonly [number, number] | undefined;
-    let restartAt = 0;
     type Target = { centre: readonly [number, number]; zoom: number };
     const framedTargets = new Map<number, { key: string; target: Target }>();
     function cameraTarget(index: number): Target {
@@ -71,13 +64,6 @@ export function useJourneyCamera(
       framedTargets.set(index, { key, target });
       return target;
     }
-    let segment = 1;
-    let travelled = 0;
-    let pausedUntil = 0;
-    let drawn = 0;
-    let previousWalker: Walker | null = null;
-    map?.getSource<GeoJSONSource>(JOURNEY_PROGRESS_ID)?.setData({ type: "FeatureCollection", features: [] });
-
     function tick(now: number) {
       frame = 0;
       if (!visible || document.hidden) return;
@@ -129,62 +115,6 @@ export function useJourneyCamera(
         }
       }
 
-      const currentWalker = best === 3 && !reduced.matches ? walkerRef.current : null;
-      const progressSource = map?.getSource<GeoJSONSource>(JOURNEY_PROGRESS_ID);
-      if (currentWalker !== previousWalker) {
-        previousWalker = currentWalker;
-        segment = 1;
-        travelled = 0;
-        pausedUntil = now + 450;
-        restartAt = 0;
-        drawn = 0;
-        progressSource?.setData({ type: "FeatureCollection", features: [] });
-      }
-      if (currentWalker && progressSource && now - drawn > 35 && now >= pausedUntil) {
-        const { coordinates, speed, pauses } = currentWalker;
-        if (restartAt && now >= restartAt) {
-          segment = 1;
-          travelled = 0;
-          restartAt = 0;
-          drawn = 0;
-        }
-        const elapsed = drawn ? Math.min(0.1, (now - drawn) / 1000) : dt;
-        travelled += elapsed * speed * 24;
-        let from = coordinates[segment - 1];
-        let to = coordinates[segment];
-        while (from && to && segment < coordinates.length - 1) {
-          const length = haversineMeters(...from, ...to);
-          if (travelled < length) break;
-          travelled -= length;
-          segment++;
-          if (pauses.some(point => haversineMeters(...point, ...to!) < 3)) {
-            travelled = 0;
-            pausedUntil = now + 650;
-            from = coordinates[segment - 1];
-            to = coordinates[segment];
-            break;
-          }
-          from = coordinates[segment - 1];
-          to = coordinates[segment];
-        }
-        if (from && to) {
-          const length = haversineMeters(...from, ...to);
-          const t = length ? Math.min(1, travelled / length) : 1;
-          const position: Coordinate = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
-          progressSource.setData({
-            type: "FeatureCollection",
-            features: [
-              { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: position } },
-              { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...coordinates.slice(0, segment), position] } },
-            ],
-          });
-          if (t === 1) {
-            segment = coordinates.length;
-            restartAt = now + 1600;
-          }
-          drawn = now;
-        }
-      }
       frame = requestAnimationFrame(tick);
     }
 

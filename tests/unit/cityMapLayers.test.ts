@@ -70,7 +70,7 @@ describe("Phase 1: Regions and CityMap layer ordering", () => {
     fake.map.addLayer({ id: "map-label", type: "symbol" });
     ensureJourneyLayers(fake.map, { type: "FeatureCollection", features: [] });
     const order = fake.layerOrder;
-    for (const id of ["journey-zone", "journey-route", "journey-point-names", "journey-walker"]) {
+    for (const id of ["journey-zone", "journey-route", "journey-point-names", "journey-route-casing"]) {
       expect(order.indexOf(id)).toBeGreaterThan(order.indexOf(BUILDING_3D_LAYER_ID));
       expect(order.indexOf(id)).toBeLessThan(order.indexOf("map-label"));
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cellToBoundary, gridDisk } from "h3-js";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { BarrierReport, H3Cell, MobilityProfile, PedestrianGraph, RegionCells } from "@/contracts";
@@ -15,21 +15,23 @@ import { type RouteResult } from "@/engine/routing/dijkstra";
 import { MOBILITY_PRESETS, SHORTEST_WALK_PROFILE } from "@/engine/routing/profiles";
 import { fetchBarrierReports } from "@/lib/reportsStore";
 import { fetchRegionCells, fetchRegionGraph, fetchRegionPois, type RegionPoi, type RegionPois } from "@/lib/regionData";
-import { HOME_PALETTE, ROUTE_BLUE, BARRIER_ORANGE } from "@/palettes";
+import { HOME_PALETTE, ROUTE_BLUE } from "@/palettes";
 import { DEFAULT_REGION } from "@/regions";
 import { CHAPTERS, ROUTE_ORIGINS, ROUTE_DESTINATION } from "./chapters";
 import { connectedSources, nearestPoi, routeFacts, selectHomeCells, selectShops, shopBadge } from "./journeyData";
 import { useJourneyCamera } from "./useJourneyCamera";
+import { useJourneyRouteDetails, ROUTE_COLORS } from "./useJourneyRouteDetails";
 import "./journey.css";
 
 const REGION = DEFAULT_REGION;
 const CITY_NAME = "Kuala Lumpur";
 const WAYPOINT_ICONS = ["map", "home", "shop", "walk", "data"] as const;
-const PROFILES = [...Object.values(MOBILITY_PRESETS), SHORTEST_WALK_PROFILE];
+const PROFILES = Object.values(MOBILITY_PRESETS);
 const HOME_FEATURES = ["rail_dist_m", "clinics_800m", "parks_800m", "air_temp_c", "pm25"] as const;
 const EMPTY_CELLS: H3Cell[] = [];
 const EMPTY_POIS: RegionPoi[] = [];
 const SITE_COLOR = "#b9740b";
+const RECOMMENDED_COLOR = "#29a7e5";
 const HOME_COLOR = "#127c6c";
 const format = (value: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value);
 type Coordinate = [number, number];
@@ -37,14 +39,14 @@ type GraphBundle = { graph: PedestrianGraph; reports: BarrierReport[]; reportsAv
 type JourneyResources = { cells: RegionCells | null; pois: RegionPois | null };
 
 function Tabs({ id, options, selected, onChange, children }: {
-  id: string; options: string[]; selected: number; onChange: (index: number) => void; children: ReactNode;
+  id: string; options: ReactNode[]; selected: number; onChange: (index: number) => void; children: ReactNode;
 }) {
   const tabId = useId();
   if (!options.length) return null;
   return <>
     <div role="tablist" aria-label={id} className="journey-tabs">
       {options.map((option, index) => <button
-        key={option} id={`${tabId}-tab-${index}`} type="button" role="tab"
+        key={index} id={`${tabId}-tab-${index}`} type="button" role="tab"
         aria-selected={index === selected} aria-controls={`${tabId}-panel`} tabIndex={index === selected ? 0 : -1}
         onClick={() => onChange(index)}
         onKeyDown={event => {
@@ -99,11 +101,10 @@ export function RouteCard({ profile, route, shortest, graph, reports, reportsAva
 export default function JourneyLanding() {
   const [resources, setResources] = useState<JourneyResources | null>(null);
   const [bundle, setBundle] = useState<GraphBundle | null | undefined>(undefined);
-  const [route, setRoute] = useState<RouteResult | null>(null);
+  const [routes, setRoutes] = useState<RouteResult[]>([]);
   const [shortest, setShortest] = useState<RouteResult | null>(null);
   const shortestRequests = useRef(new Map<string, Promise<RouteResult>>());
   const [routeStart, setRouteStart] = useState<string>(ROUTE_ORIGINS[0]);
-  const [replay, setReplay] = useState(0);
   const [routeFailed, setRouteFailed] = useState(false);
   const [homeTab, setHomeTab] = useState(0);
   const [shopTab, setShopTab] = useState(0);
@@ -148,6 +149,7 @@ export default function JourneyLanding() {
   }, [routeNear]);
 
   const profile = PROFILES[routeTab]!;
+  const route = routes[routeTab];
   const origins = useMemo(() => bundle?.graph.pois.filter(poi => ROUTE_ORIGINS.some(id => id === poi.id) && poi.name) ?? [], [bundle]);
   const endpoints = useMemo(() => bundle ? [
     bundle.graph.pois.find(poi => poi.id === routeStart),
@@ -158,17 +160,16 @@ export default function JourneyLanding() {
     const [from, to] = endpoints;
     if (!from || !to) return;
     let cancelled = false;
-    setRoute(null);
+    setRoutes([]);
     setRouteFailed(false);
     const task = { type: "route" as const, graph: bundle.graph, startNode: from.node, endNode: to.node };
     const baseline = shortestRequests.current.get(from.id)
       ?? runRoutingWorker<RouteResult>({ ...task, profile: SHORTEST_WALK_PROFILE, barriers: [] });
     shortestRequests.current.set(from.id, baseline);
-    const selected = profile === SHORTEST_WALK_PROFILE ? baseline
-      : runRoutingWorker<RouteResult>({ ...task, profile, barriers: bundle.reports });
-    Promise.all([selected, baseline]).then(([nextRoute, comparison]) => {
+    const comparisons = PROFILES.map(profile => runRoutingWorker<RouteResult>({ ...task, profile, barriers: bundle.reports }));
+    Promise.all([Promise.all(comparisons), baseline]).then(([nextRoutes, comparison]) => {
       if (!cancelled) {
-        setRoute(nextRoute);
+        setRoutes(nextRoutes);
         setShortest(comparison);
       }
     }).catch(() => {
@@ -176,7 +177,7 @@ export default function JourneyLanding() {
       if (!cancelled) setRouteFailed(true);
     });
     return () => { cancelled = true; };
-  }, [bundle, endpoints, profile]);
+  }, [bundle, endpoints]);
 
   const cells = resources?.cells?.cells ?? EMPTY_CELLS;
   const pois = resources?.pois?.pois ?? EMPTY_POIS;
@@ -197,37 +198,23 @@ export default function JourneyLanding() {
   const chosenRail = chosen && nearestPoi(pois, chosen.cell.centre, ["rail_station"]);
   const siteRail = site && nearestPoi(pois, site.centre, ["rail_station"]);
   const sources = useMemo(() => resources?.cells ? connectedSources(resources.cells) : [], [resources]);
-  const facts = useMemo(() => route?.found && bundle ? routeFacts(bundle.graph, route, shortest, bundle.reports) : null, [bundle, route, shortest]);
-  const routeBenches = useMemo(() => {
-    if (!bundle || !route?.found) return [];
-    const nodesOnRoute = new Set(route.nodeIndices);
-    return bundle.graph.pois.filter(poi => poi.kind === "bench" && nodesOnRoute.has(poi.node));
-  }, [bundle, route]);
-  const stepPoints = useMemo(() => {
-    if (!bundle || !route?.found || !facts) return [];
-    const stepIds = new Set(route.steps.filter(step => step.steps).map(step => step.edgeId));
-    return facts.routeEdges.filter(edge => stepIds.has(edge.id)).map(edge => edge.geometry[0] ?? bundle.graph.nodes[edge.u]!);
-  }, [bundle, route, facts]);
-  const walker = useMemo(() => route?.found ? {
-    coordinates: route.coordinates, speed: profile.speedMps, replay,
-    pauses: profile === SHORTEST_WALK_PROFILE ? stepPoints
-      : profile.id === "older_adult" && bundle ? routeBenches.map(poi => bundle.graph.nodes[poi.node]!) : [],
-  } : null, [route, profile, stepPoints, routeBenches, bundle, replay]);
+  const drawableRoutes = useMemo(() => routes.flatMap((route, index) =>
+    route.found && route.coordinates.length > 1 ? [{ route, profile: PROFILES[index]!, color: ROUTE_COLORS[index]! }] : []), [routes]);
 
   const routeBounds = useMemo((): [Coordinate, Coordinate] | undefined => {
-    if (!route?.found || !route.coordinates.length) return;
+    const points = drawableRoutes.flatMap(({ route }) => route.coordinates);
+    if (!points.length) return;
     let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
-    for (const [lng, lat] of route.coordinates) {
+    for (const [lng, lat] of points) {
       west = Math.min(west, lng);
       east = Math.max(east, lng);
       south = Math.min(south, lat);
       north = Math.max(north, lat);
     }
     return [[west, south], [east, north]];
-  }, [route]);
-  const active = useJourneyCamera(map, stage, interactive, walker, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined);
-  const compareRoute = shortest?.found && route?.found
-    && (shortest.edgeIds.length !== route.edgeIds.length || shortest.edgeIds.some((id, index) => route.edgeIds[index] !== id));
+  }, [drawableRoutes]);
+  const active = useJourneyCamera(map, stage, interactive, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined);
+  useJourneyRouteDetails(map, active === 3, drawableRoutes, bundle?.reports);
   const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
     const features: GeoJSON.Feature[] = [];
     if (active === 1 && chosen) {
@@ -244,7 +231,7 @@ export default function JourneyLanding() {
         for (const poi of cafePois) if (shopTab === 1 && clusters.has(poi.h3)) features.push(point([poi.lng, poi.lat], SITE_COLOR, poi.name));
       }
       if (site) {
-        if (shopTab !== 1) for (const h3 of gridDisk(site.h3, 1)) features.push(polygon(h3, SITE_COLOR));
+        if (shopTab !== 1) for (const h3 of gridDisk(site.h3, 1)) features.push(polygon(h3, RECOMMENDED_COLOR));
         features.push({
           type: "Feature",
           properties: { recommended: true, name: "Recommended café site" },
@@ -252,25 +239,20 @@ export default function JourneyLanding() {
         });
       }
     }
-    if (active === 3 && route?.found && bundle) {
-      if (compareRoute && shortest) features.push({
-        type: "Feature", properties: { comparison: true },
-        geometry: { type: "LineString", coordinates: shortest.coordinates },
+    if (active === 3 && drawableRoutes.length) {
+      const first = drawableRoutes[0]!.route.coordinates;
+      features.push(point(first[0]!, "#127c6c", endpoints[0]?.name ?? "Start"));
+      features.push(point(first.at(-1)!, ROUTE_BLUE, endpoints[1]?.name ?? "Finish"));
+      drawableRoutes.forEach(({ route, profile, color }, index) => {
+        features.push({
+          type: "Feature",
+          properties: { profile: profile.id, color, offset: (index - (drawableRoutes.length - 1) / 2) * 7 },
+          geometry: { type: "LineString", coordinates: route.coordinates },
+        });
       });
-      const start = route.coordinates[0];
-      const end = route.coordinates.at(-1);
-      if (start) features.push(point(start, "#127c6c", endpoints[0]?.name ?? "Start"));
-      if (end) features.push(point(end, ROUTE_BLUE, endpoints[1]?.name ?? "Finish"));
-      features.push({ type: "Feature", properties: { color: ROUTE_BLUE }, geometry: { type: "LineString", coordinates: route.coordinates } });
-      for (const coords of stepPoints) features.push(point(coords, BARRIER_ORANGE, "Stairs"));
-      const comparisonEdges = new Set(shortest?.edgeIds);
-      for (const barrier of bundle.reports) if (barrier.edge_id && comparisonEdges.has(barrier.edge_id)) {
-        features.push(point([barrier.lng, barrier.lat], BARRIER_ORANGE, "Reviewed barrier"));
-      }
-      for (const bench of routeBenches) features.push(point(bundle.graph.nodes[bench.node]!, HOME_COLOR, bench.name ?? "Bench"));
     }
     return { type: "FeatureCollection", features };
-  }, [active, bundle, cafeHeat, cafePois, chosen, compareRoute, endpoints, pois, route, routeBenches, shopTab, shops, shortest, site, stepPoints]);
+  }, [active, cafeHeat, cafePois, chosen, drawableRoutes, endpoints, pois, shopTab, shops, site]);
 
   const chapter = CHAPTERS[active]!;
   const place = active === 1 ? chosen?.cell.h3
@@ -327,7 +309,12 @@ export default function JourneyLanding() {
               <h2>Same park. Different blocks. Very different lives.</h2>
               <p>Compare nearby blocks using the family fit preset, with access to parks, clinics and transit shown alongside air quality.</p>
               {!resources ? <Loading /> : !resources.cells || !chosen ? null :
-                <Tabs id="Residential cells" options={home.map(({ fit }, index) => `Cell ${String.fromCharCode(65 + index)}${fit.score === null ? "" : ` · ${format(fit.score)}`}`)}
+                <Tabs id="Residential cells" options={home.map(({ fit }, index) => <span className="journey-cell-tab">
+                  Cell {String.fromCharCode(65 + index)}
+                  {fit.score != null && <span className="journey-fit-circle" style={{ "--fit": `${fit.score}%` } as CSSProperties}>
+                    <span>{format(fit.score)}%</span>
+                  </span>}
+                </span>)}
                   selected={homeTab} onChange={setHomeTab}>
                   <div className="journey-detail">
                     {chosenRail?.name && <p><strong>Nearest station</strong> · {chosenRail.name}</p>}
@@ -373,20 +360,18 @@ export default function JourneyLanding() {
             <DraggableJourneyCard className="journey-routes">
               <p className="journey-kicker">Walk freely</p>
               <h2>The same trip can feel very different.</h2>
-              <p>Switch profiles to see how mapped streets and reviewed barriers shape the route.</p>
+              <p>Compare all four routes. Hover or tap a line for trip details, or choose a profile below.</p>
               {origins.length > 1 && <label className="journey-route-start">Start from
-                <select value={routeStart} onChange={event => { setRoute(null); setShortest(null); setRouteStart(event.target.value); }}>
+                <select value={routeStart} onChange={event => { setRoutes([]); setShortest(null); setRouteStart(event.target.value); }}>
                   {origins.map(origin => <option key={origin.id} value={origin.id}>{origin.name}</option>)}
                 </select>
               </label>}
               {endpoints[0]?.name && endpoints[1]?.name && <p><strong>{endpoints[0].name} → {endpoints[1].name}</strong></p>}
-              <Tabs id="Walking profiles" options={PROFILES.map(profile => profile.label ?? "Walking")} selected={routeTab}
-                onChange={index => { if (index !== routeTab) { setRoute(null); setRouteTab(index); } }}>
+              <Tabs id="Walking profiles" options={PROFILES.map((profile, index) => <span className="journey-route-key">
+                  <i aria-hidden="true" style={{ background: ROUTE_COLORS[index] }} />{profile.label}
+                </span>)} selected={routeTab} onChange={setRouteTab}>
                 <div className="journey-detail">{bundle && route
-                  ? <><RouteCard profile={profile} route={route} shortest={shortest} graph={bundle.graph} reports={bundle.reports} reportsAvailable={bundle.reportsAvailable} />
-                    {routeBenches.length > 0 && <p>Mapped benches along the route · {routeBenches.length}</p>}
-                    {compareRoute && <p className="journey-source">Blue · selected route. Dashed gray · shortest walk.</p>}
-                    {route.found && <button type="button" className="btn btn-secondary journey-replay" aria-label="Replay route" title="Replay route" onClick={() => setReplay(value => value + 1)}><JourneyIcon kind="replay" /></button>}</>
+                  ? <RouteCard profile={profile} route={route} shortest={shortest} graph={bundle.graph} reports={bundle.reports} reportsAvailable={bundle.reportsAvailable} />
                   : routeFailed || (bundle && endpoints.some(endpoint => !endpoint))
                     ? <Link href="/access">Plan a trip in AccessLens</Link> : bundle === null ? null : <Loading />}</div>
               </Tabs>

@@ -388,7 +388,6 @@ export function ensureCityMapLayers(
 }
 
 export const JOURNEY_SOURCE_ID = "bp-journey";
-export const JOURNEY_PROGRESS_ID = "bp-journey-progress";
 
 function firstBaseLabel(layers: MinimalMapStyleLayer[] = []) {
   const symbols = layers.filter(layer => layer.type === "symbol" && layer.id !== "journey-point-names");
@@ -399,7 +398,6 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   if (map.getSource(JOURNEY_SOURCE_ID)) return;
   const labels = firstBaseLabel(map.getStyle?.()?.layers);
   map.addSource(JOURNEY_SOURCE_ID, { type: "geojson", data });
-  map.addSource(JOURNEY_PROGRESS_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const color = ["coalesce", ["get", "color"], ROUTE_BLUE];
   map.addLayer({
     id: "journey-cafe-heat", source: JOURNEY_SOURCE_ID, type: "fill",
@@ -424,42 +422,25 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
     filter: ["==", ["get", "highlight"], true],
     paint: { "fill-extrusion-color": color, "fill-extrusion-height": 12, "fill-extrusion-opacity": 0.45 },
   }, labels);
-  map.addLayer({
-    id: "journey-route-comparison", source: JOURNEY_SOURCE_ID, type: "line",
-    filter: ["==", ["get", "comparison"], true],
-    paint: { "line-color": "#5b6273", "line-width": 4, "line-dasharray": [2, 2] },
-  }, labels);
-  const selectedRoute = ["all", ["==", ["geometry-type"], "LineString"], ["!", ["has", "comparison"]]];
+  const selectedRoute = ["has", "profile"];
+  const routeOffset = ["coalesce", ["get", "offset"], 0];
   map.addLayer({
     id: "journey-route-casing", source: JOURNEY_SOURCE_ID, type: "line",
     filter: selectedRoute,
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-width": 9 },
+    paint: { "line-color": "#ffffff", "line-width": 7, "line-offset": routeOffset },
   }, labels);
   map.addLayer({
     id: "journey-route", source: JOURNEY_SOURCE_ID, type: "line",
     filter: selectedRoute,
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": color, "line-width": 5 },
+    paint: { "line-color": color, "line-width": 5, "line-offset": routeOffset },
   }, labels);
   map.addLayer({
-    id: "journey-trail", source: JOURNEY_PROGRESS_ID, type: "line",
-    filter: ["==", ["geometry-type"], "LineString"],
-    layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#006d5c", "line-width": 7 },
+    id: "journey-points", source: JOURNEY_SOURCE_ID, type: "circle",
+    filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "recommended"]]],
+    paint: { "circle-color": color, "circle-radius": 6, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2 },
   }, labels);
-  for (const [id, source] of [["journey-points", JOURNEY_SOURCE_ID], ["journey-walker", JOURNEY_PROGRESS_ID]] as const) {
-    const walker = source === JOURNEY_PROGRESS_ID;
-    map.addLayer({
-      id, source, type: "circle", filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "recommended"]]],
-      paint: {
-        "circle-color": walker ? "#006d5c" : color,
-        "circle-radius": walker ? 10 : 6,
-        "circle-stroke-color": "#FFFFFF",
-        "circle-stroke-width": walker ? 3 : 2,
-      },
-    }, labels);
-  }
   map.addLayer({
     id: "journey-point-names", source: JOURNEY_SOURCE_ID, type: "symbol",
     filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "name"], ["!", ["has", "recommended"]]],
@@ -469,19 +450,26 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   const recommended = ["==", ["get", "recommended"], true];
   map.addLayer({
     id: "journey-site-glow", source: JOURNEY_SOURCE_ID, type: "circle", filter: recommended,
-    paint: { "circle-radius": 24, "circle-color": "#ffba54", "circle-blur": 0.55, "circle-opacity": 0.9 },
+    paint: { "circle-radius": 24, "circle-color": "#75d7ff", "circle-blur": 0.55, "circle-opacity": 0.9 },
   });
   map.addLayer({
     id: "journey-site-pin", source: JOURNEY_SOURCE_ID, type: "circle", filter: recommended,
-    paint: { "circle-radius": 9, "circle-color": "#8d2418", "circle-stroke-color": "#fff", "circle-stroke-width": 3 },
+    paint: { "circle-radius": 9, "circle-color": "#29a7e5", "circle-stroke-color": "#fff", "circle-stroke-width": 3 },
+  });
+  map.addLayer({
+    id: "journey-site-arrows", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
+    layout: {
+      "text-field": "↘   ↙", "text-size": 21, "text-offset": [0, -0.9], "text-allow-overlap": true,
+    },
+    paint: { "text-color": "#087db5", "text-halo-color": "#fff", "text-halo-width": 2 },
   });
   map.addLayer({
     id: "journey-site-label", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
     layout: {
-      "text-field": ["get", "name"], "text-anchor": "bottom", "text-offset": [0, -1.15],
+      "text-field": ["get", "name"], "text-anchor": "bottom", "text-offset": [0, -2.5],
       "text-size": 14, "text-allow-overlap": true,
     },
-    paint: { "text-color": "#752014", "text-halo-color": "#fff", "text-halo-width": 2 },
+    paint: { "text-color": "#07557f", "text-halo-color": "#fff", "text-halo-width": 2 },
   });
 }
 
