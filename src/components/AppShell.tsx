@@ -15,27 +15,20 @@ interface AppShellProps {
 export function BrandLogo() {
   return (
     <Link href="/" className="brand-mark" aria-label="BetterPlace home">
-      <svg
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-      >
-        <polygon
-          points="12,2 21,7 21,17 12,22 3,17 3,7"
-          stroke="#12161F"
-          strokeWidth="2"
-          fill="#FFFFFF"
-        />
-        <circle cx="12" cy="12" r="3.5" fill="#127C6C" />
-      </svg>
+      <span className="brand-dot" aria-hidden="true" />
       <span>BetterPlace</span>
     </Link>
   );
 }
 
-export default function AppShell({ activeProduct, children }: AppShellProps) {
+const productLabels: Record<ProductId, string> = {
+  home: "Where to stay",
+  shops: "Open a shop",
+  care: "Care",
+  access: "Walk freely",
+};
+
+export function SiteHeader({ activeProduct }: { activeProduct?: ProductId }) {
   const pathname = usePathname();
   const [userId, setUserId] = useState<string | null>(null);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
@@ -64,69 +57,65 @@ export default function AppShell({ activeProduct, children }: AppShellProps) {
   }
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
-          <BrandLogo />
-          <nav className="product-switcher" aria-label="Products">
-            {PRODUCTS.map((p) => {
-              const isActive =
-                activeProduct === p.id || pathname === p.href;
-              return (
-                <Link
-                  key={p.id}
-                  href={p.href}
-                  className={`product-pill${isActive ? " active" : ""}`}
-                >
-                  {p.shortName}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+    <header className="app-header">
+      <BrandLogo />
+      <nav className="product-switcher" aria-label="Products">
+        {PRODUCTS.map(product => {
+          const isActive = activeProduct === product.id || pathname === product.href;
+          return (
+            <Link key={product.id} href={product.href} className="product-pill"
+              aria-current={isActive ? "page" : undefined}>
+              {productLabels[product.id]}
+            </Link>
+          );
+        })}
+        <Link href="/methodology" className="product-pill"
+          aria-current={pathname === "/methodology" ? "page" : undefined}>
+          Data sources
+        </Link>
+      </nav>
 
-        <div className="header-actions">
-          <Link
-            href="/methodology"
-            className="btn btn-secondary btn-sm"
+      <div className="header-actions">
+        <Link href="/report" className="btn btn-barrier btn-sm">
+          Report a barrier
+        </Link>
+        {userId ? (
+          <span
+            className="source-tag"
+            title={`Anonymous session ${userId}`}
           >
-            Methodology
-          </Link>
-          <Link href="/report" className="btn btn-barrier btn-sm">
-            Report a barrier
-          </Link>
-          {userId ? (
-            <span
-              className="source-tag"
-              title={`Anonymous session ${userId}`}
-            >
-              Signed in · {userId.slice(0, 6)}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleSignIn}
-              disabled={signingIn}
-              title={
-                isSupabaseConfigured()
-                  ? "Sign in anonymously"
-                  : "Anonymous sign-in requires Supabase configuration"
-              }
-            >
-              {signingIn ? "Signing in..." : "Sign in"}
-            </button>
-          )}
-          {authMsg && (
-            <span className="label-xs" role="status">
-              {authMsg}
-            </span>
-          )}
-        </div>
-      </header>
-      <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        {children}
-      </main>
+            Signed in · {userId.slice(0, 6)}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleSignIn}
+            disabled={signingIn}
+            title={
+              isSupabaseConfigured()
+                ? "Sign in anonymously"
+                : "Anonymous sign-in requires Supabase configuration"
+            }
+          >
+            {signingIn ? "Signing in..." : "Sign in"}
+          </button>
+        )}
+        {authMsg && (
+          <span className="label-xs" role="status">
+            {authMsg}
+          </span>
+        )}
+      </div>
+    </header>
+  );
+}
+
+export default function AppShell({ activeProduct, children }: AppShellProps) {
+  return (
+    <div className="app-shell">
+      <SiteHeader activeProduct={activeProduct} />
+      <main className="app-content">{children}</main>
     </div>
   );
 }

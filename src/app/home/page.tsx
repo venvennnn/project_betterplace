@@ -319,7 +319,7 @@ export default function HomeProductPage() {
                 >
                   <div>
                     <p className="label-xs">BetterPlace Home · {DEFAULT_REGION.name}</p>
-                    <h1 style={{ fontSize: 22, marginTop: 4 }}>
+                    <h1 style={{ marginTop: 4 }}>
                       Where should we live?
                     </h1>
                   </div>

@@ -1,8 +1,5 @@
-.journey { --journey-header: 64px; background: var(--bg); }
-.journey-header { position: sticky; top: 0; z-index: 50; min-height: var(--journey-header); background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem max(1rem, calc((100vw - 80rem)/2)); }
-.journey-header nav, .journey-header > div, .journey-links, .journey-footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
-.journey-brand { color: var(--ink); font: 700 1.35rem var(--font-display); }
-.journey-brand::before { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .55rem; background: var(--home-4); }
+.journey { --journey-header: var(--nav-height); background: var(--bg); }
+.journey-links, .journey-footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
 .journey-stage { position: relative; }
 .journey-map { position: sticky; z-index: 1; top: var(--journey-header); height: calc(100dvh - var(--journey-header)); background: var(--map-bg); }
 .journey-map .city-map-root { min-height: 0; }
@@ -54,11 +51,42 @@
   @keyframes journey-intro { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 }
 @media (max-width: 680px) {
-  .journey-header nav { display: none; }
-  .journey-header > div { gap: .5rem; font-size: .8rem; }
   .journey-scene { align-items: flex-end; padding: 22vh .55rem 4rem; }
   .journey-card { border-radius: 1.2rem 1.2rem .7rem .7rem; padding: 1rem; }
   .journey-pricing { grid-template-columns: 1fr; }
   .journey-place { top: .55rem; right: .55rem; }
   .journey-waypoints { bottom: .4rem; }
+}
+
+.journey-heat-legend {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.journey-heat-legend span[aria-hidden] {
+  flex: 1;
+  height: .6rem;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #fff4cf, #f8b545, #d54c22, #82162a);
+}
+
+.journey-route-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 650;
+}
+.journey-route-start select {
+  max-width: 100%;
+  padding: .35rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: white;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-replay { display: none; }
 }

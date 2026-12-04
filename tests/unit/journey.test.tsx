@@ -59,21 +59,22 @@ describe("data-backed City Journey", () => {
     const route = findRoute(graph, 0, 2, SHORTEST_WALK_PROFILE, []);
     expect(routeFacts(graph, route, route, []).unknownSurfacePct).toBe(25);
     const { container } = render(<RouteCard profile={SHORTEST_WALK_PROFILE} route={route} shortest={route} graph={graph} reports={[]} reportsAvailable />);
-    expect(screen.getByText("Grade data unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Grade data unavailable")).not.toBeInTheDocument();
     const renderedMetrics = Array.from(container.querySelectorAll("dd"), node => node.textContent);
     const minutes = Number((route.totalDistanceM / SHORTEST_WALK_PROFILE.speedMps / 60).toFixed(1));
     expect(renderedMetrics).toEqual([`${route.totalDistanceM} m`, `${minutes} min at ${SHORTEST_WALK_PROFILE.speedMps} m/s`, "1", "0"]);
   });
 
-  it("marks null feeds and renders numbers from the fixture and its computed results", async () => {
+  it("hides null feeds and renders numbers from the fixture and its computed results", async () => {
     vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     vi.mocked(fetchRegionCells).mockResolvedValue({ data, reason: null });
     vi.mocked(fetchRegionPois).mockResolvedValue(null);
     const { container } = render(<JourneyLanding />);
-    await screen.findByText("WorldPop · built 2026-12-04");
+    await screen.findByText("OpenStreetMap · built 2026-12-04");
     expect(connectedSources(data).map(({ connected }) => connected)).toEqual([false, true]);
-    expect(within(container.querySelector("#chapter-sources")! as HTMLElement).getByText("WorldPop · built 2026-12-04")).toBeVisible();
+    expect(within(container.querySelector("#chapter-sources")! as HTMLElement).queryByText("WorldPop · built 2026-12-04")).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/data unavailable|not yet connected|not supplied/i);
     const allowedNumbers = new Set([0, 1, 2, 3, 4, 800, 2026, 12, 6]);
     for (const item of cells) {
       for (const value of Object.values(item.features)) {

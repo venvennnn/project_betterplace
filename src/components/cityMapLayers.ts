@@ -402,13 +402,21 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   map.addSource(JOURNEY_PROGRESS_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const color = ["coalesce", ["get", "color"], ROUTE_BLUE];
   map.addLayer({
+    id: "journey-cafe-heat", source: JOURNEY_SOURCE_ID, type: "fill",
+    filter: ["has", "density"],
+    paint: {
+      "fill-color": ["interpolate", ["linear"], ["get", "density"], 0, "#fff4cf", 0.35, "#f8b545", 0.7, "#d54c22", 1, "#82162a"],
+      "fill-opacity": 0.67,
+    },
+  }, labels);
+  map.addLayer({
     id: "journey-zone", source: JOURNEY_SOURCE_ID, type: "fill",
-    filter: ["==", ["geometry-type"], "Polygon"],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]]],
     paint: { "fill-color": color, "fill-opacity": 0.36 },
   }, labels);
   map.addLayer({
     id: "journey-outline", source: JOURNEY_SOURCE_ID, type: "line",
-    filter: ["==", ["geometry-type"], "Polygon"],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "density"]]],
     paint: { "line-color": color, "line-width": 2 },
   }, labels);
   map.addLayer({
@@ -417,15 +425,27 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
     paint: { "fill-extrusion-color": color, "fill-extrusion-height": 12, "fill-extrusion-opacity": 0.45 },
   }, labels);
   map.addLayer({
-    id: "journey-route", source: JOURNEY_SOURCE_ID, type: "line",
-    filter: ["==", ["geometry-type"], "LineString"],
+    id: "journey-route-comparison", source: JOURNEY_SOURCE_ID, type: "line",
+    filter: ["==", ["get", "comparison"], true],
+    paint: { "line-color": "#5b6273", "line-width": 4, "line-dasharray": [2, 2] },
+  }, labels);
+  const selectedRoute = ["all", ["==", ["geometry-type"], "LineString"], ["!", ["has", "comparison"]]];
+  map.addLayer({
+    id: "journey-route-casing", source: JOURNEY_SOURCE_ID, type: "line",
+    filter: selectedRoute,
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": color, "line-width": 4 },
+    paint: { "line-color": "#ffffff", "line-width": 9 },
+  }, labels);
+  map.addLayer({
+    id: "journey-route", source: JOURNEY_SOURCE_ID, type: "line",
+    filter: selectedRoute,
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": 5 },
   }, labels);
   map.addLayer({
     id: "journey-trail", source: JOURNEY_PROGRESS_ID, type: "line",
     filter: ["==", ["geometry-type"], "LineString"],
-    paint: { "line-color": "#12161F", "line-width": 3 },
+    paint: { "line-color": "#0a8273", "line-width": 5 },
   }, labels);
   for (const [id, source] of [["journey-points", JOURNEY_SOURCE_ID], ["journey-walker", JOURNEY_PROGRESS_ID]] as const) {
     map.addLayer({

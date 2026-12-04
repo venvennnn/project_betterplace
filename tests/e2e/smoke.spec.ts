@@ -20,12 +20,39 @@ test.describe("BetterPlace smoke tests", () => {
     await expect(homeTabs.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name: /Cell B/ })).toBeVisible();
     await waypoints.getByRole("link", { name: /Open a shop/ }).click();
+    await expect(page.getByRole("tabpanel", { name: "Café heatmap" })).toContainText("More cafés");
     await page.getByRole("tab", { name: "Existing clusters" }).click();
     await expect(page.getByRole("tabpanel", { name: "Existing clusters" })).toBeVisible();
+    await expect(page.locator(".journey")).not.toContainText(/data unavailable|not supplied|not yet connected/i);
     const tools = page.getByRole("navigation", { name: "BetterPlace tools" });
     await expect(tools.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
     await expect(tools.getByRole("link", { name: "Care" })).toHaveAttribute("href", "/care");
     await expect(tools.getByRole("link", { name: "Explore all products" })).toHaveAttribute("href", "/explore");
+  });
+
+  test("front page product links open the app pages and share their header", async ({ page }) => {
+    const products = page.getByRole("navigation", { name: "Products" });
+    for (const [label, path] of [
+      ["Where to stay", "/home"],
+      ["Open a shop", "/shops"],
+      ["Care", "/care"],
+      ["Walk freely", "/access"],
+      ["Data sources", "/methodology"],
+    ]) {
+      await page.goto("/");
+      await products.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(products.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
+    }
+    for (const [chapter, link, path] of [
+      ["stay", "Open BetterPlace Home", "/home"],
+      ["coffee", "Open BetterPlace Shops", "/shops"],
+    ]) {
+      await page.goto(`/#chapter-${chapter}`);
+      await page.getByRole("link", { name: link, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator("[data-testid='city-map-canvas-host'] canvas")).toBeVisible();
+    }
   });
 
   test("product overview loads its map and switches hero tabs", async ({
@@ -74,7 +101,7 @@ test.describe("BetterPlace smoke tests", () => {
     ).toBeVisible();
 
     // Product switcher navigation
-    await page.getByRole("navigation", { name: "Products" }).getByRole("link", { name: "Shops" }).click();
+    await page.getByRole("navigation", { name: "Products" }).getByRole("link", { name: "Open a shop" }).click();
     await expect(page).toHaveURL(/\/shops$/);
   });
 

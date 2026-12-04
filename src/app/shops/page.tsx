@@ -167,7 +167,7 @@ export default function ShopsPage() {
                     <p className="label-xs">
                       BetterPlace Shops · {DEFAULT_REGION.name}
                     </p>
-                    <h1 style={{ fontSize: 22, marginTop: 4 }}>
+                    <h1 style={{ marginTop: 4 }}>
                       Where should I open a shop?
                     </h1>
                   </div>

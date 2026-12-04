@@ -338,7 +338,7 @@ export default function AccessPage() {
                 >
                   <div>
                     <p className="label-xs">AccessLens · {DEFAULT_REGION.name}</p>
-                    <h1 style={{ fontSize: 22, marginTop: 4 }}>
+                    <h1 style={{ marginTop: 4 }}>
                       What blocks people on the street?
                     </h1>
                   </div>

@@ -341,7 +341,7 @@ export default function CarePage() {
                     <p className="label-xs">
                       BetterPlace Care · {DEFAULT_REGION.name}
                     </p>
-                    <h1 style={{ fontSize: 22, marginTop: 4 }}>
+                    <h1 style={{ marginTop: 4 }}>
                       Where do older people struggle to reach care?
                     </h1>
                   </div>

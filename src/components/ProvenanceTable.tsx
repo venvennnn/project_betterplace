@@ -11,6 +11,7 @@ interface ProvenanceTableProps {
   cell: H3Cell;
   meta: CellsMeta;
   highlightKeys?: NumericFeatureKey[];
+  hideMissing?: boolean;
 }
 
 export function formatFeatureValue(
@@ -31,6 +32,7 @@ export default function ProvenanceTable({
   cell,
   meta,
   highlightKeys,
+  hideMissing = false,
 }: ProvenanceTableProps) {
   const keysToShow =
     highlightKeys && highlightKeys.length > 0
@@ -53,6 +55,7 @@ export default function ProvenanceTable({
             const val = cell.features[key];
             const prov = meta.sources[key];
             const isMissing = val === null || val === undefined;
+            if (hideMissing && (isMissing || !Number.isFinite(val))) return null;
 
             return (
               <tr key={key}>
@@ -69,7 +72,7 @@ export default function ProvenanceTable({
                     ? `${prov.source} · ${prov.grain} · ${prov.date}${
                         prov.estimated ? " · Estimated" : ""
                       }`
-                    : "Data unavailable"}
+                    : hideMissing ? null : "Data unavailable"}
                 </td>
               </tr>
             );
