@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import type { ProductId, RegionCells } from "@/contracts";
 import { fetchRegionCells } from "@/lib/regionData";
-import { signInAnonymously } from "@/lib/supabase";
 import { PRODUCT_PALETTES, PRODUCTS, UNAVAILABLE_FILL } from "@/palettes";
 import { DEFAULT_REGION } from "@/regions";
 import { BrandLogo } from "./AppShell";
@@ -178,7 +177,6 @@ const TEAM_CARDS = [
 export default function LandingInteractive() {
   const [activeTabId, setActiveTabId] = useState<ProductId>("home");
   const [regionData, setRegionData] = useState<RegionCells | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchRegionCells(DEFAULT_REGION.id).then(({ data }) => {
@@ -190,18 +188,12 @@ export default function LandingInteractive() {
     HERO_TABS.find((t) => t.id === activeTabId) ?? HERO_TABS[0]!;
   const activePalette = PRODUCT_PALETTES[activeTabId];
 
-  async function handleSignIn() {
-    const res = await signInAnonymously();
-    if (res.userId) setUserId(res.userId);
-  }
-
   return (
     <div style={{ minHeight: "100dvh", background: "var(--bg)", color: "var(--body)" }}>
       {/* Nav */}
       <header className="app-header">
         <BrandLogo />
         <nav
-          id="sign-in"
           aria-label="Marketing navigation"
           style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}
         >
@@ -209,17 +201,6 @@ export default function LandingInteractive() {
           <a href="#trust">How it works</a>
           <a href="#for-teams">For teams</a>
           <a href="#pricing">Pricing</a>
-          {userId ? (
-            <span className="source-tag">Signed in · {userId.slice(0, 6)}</span>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleSignIn}
-            >
-              Sign in
-            </button>
-          )}
           <Link href="/home" className="btn btn-primary btn-sm">
             Get started
           </Link>

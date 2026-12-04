@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PRODUCTS } from "@/palettes";
-import { getSupabaseClient, isSupabaseConfigured, signInAnonymously } from "@/lib/supabase";
 import type { ProductId } from "@/contracts";
 
 interface AppShellProps {
@@ -30,32 +29,6 @@ const productLabels: Record<ProductId, string> = {
 
 export function SiteHeader({ activeProduct }: { activeProduct?: ProductId }) {
   const pathname = usePathname();
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authMsg, setAuthMsg] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-
-  useEffect(() => {
-    const client = getSupabaseClient();
-    if (!client) return;
-    client.auth.getSession().then(({ data }) => {
-      if (data.session?.user?.id) {
-        setUserId(data.session.user.id);
-      }
-    });
-  }, []);
-
-  async function handleSignIn() {
-    setSigningIn(true);
-    setAuthMsg(null);
-    const res = await signInAnonymously();
-    if (res.userId) {
-      setUserId(res.userId);
-    } else if (res.error) {
-      setAuthMsg(res.error);
-    }
-    setSigningIn(false);
-  }
-
   return (
     <header className="app-header">
       <BrandLogo />
@@ -79,33 +52,6 @@ export function SiteHeader({ activeProduct }: { activeProduct?: ProductId }) {
         <Link href="/report" className="btn btn-barrier btn-sm">
           Report a barrier
         </Link>
-        {userId ? (
-          <span
-            className="source-tag"
-            title={`Anonymous session ${userId}`}
-          >
-            Signed in · {userId.slice(0, 6)}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={handleSignIn}
-            disabled={signingIn}
-            title={
-              isSupabaseConfigured()
-                ? "Sign in anonymously"
-                : "Anonymous sign-in requires Supabase configuration"
-            }
-          >
-            {signingIn ? "Signing in..." : "Sign in"}
-          </button>
-        )}
-        {authMsg && (
-          <span className="label-xs" role="status">
-            {authMsg}
-          </span>
-        )}
       </div>
     </header>
   );
