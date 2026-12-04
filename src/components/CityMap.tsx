@@ -61,6 +61,9 @@ export default function CityMap({
     import("maplibre-gl").then((mod) => {
       if (cancelled || !containerRef.current) return;
 
+      mod.setWorkerUrl(
+        new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href,
+      );
       const map = new mod.Map({
         container: containerRef.current,
         style: LIBERTY_STYLE_URL,
