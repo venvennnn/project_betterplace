@@ -468,8 +468,9 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
     id: "journey-site-arrows", source: JOURNEY_SOURCE_ID, type: "symbol", filter: recommended,
     layout: {
       "icon-image": JOURNEY_SITE_ARROW_IMAGE,
+      "icon-size": 1.35,
       "icon-anchor": "bottom",
-      "icon-offset": [0, -8],
+      "icon-offset": [0, -10],
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },
@@ -485,9 +486,10 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
 }
 
 function registerJourneySiteArrows(map: import("maplibre-gl").Map) {
+  // One big arrow pointing down at the recommended site.
   const canvas = document.createElement("canvas");
-  canvas.width = 360;
-  canvas.height = 176;
+  canvas.width = 120;
+  canvas.height = 150;
   const paint = canvas.getContext("2d");
   if (!paint) return;
 
@@ -495,19 +497,16 @@ function registerJourneySiteArrows(map: import("maplibre-gl").Map) {
   paint.lineCap = "round";
   paint.lineJoin = "round";
   paint.beginPath();
-  for (const side of [1, -1]) {
-    const x = (value: number) => 90 + (value - 90) * side;
-    paint.moveTo(x(15), 13);
-    paint.lineTo(x(70), 74);
-    paint.moveTo(x(39), 72);
-    paint.lineTo(x(70), 74);
-    paint.lineTo(x(68), 43);
-  }
+  paint.moveTo(30, 8);
+  paint.lineTo(30, 62);
+  paint.moveTo(10, 42);
+  paint.lineTo(30, 64);
+  paint.lineTo(50, 42);
   paint.strokeStyle = "#ffffff";
-  paint.lineWidth = 21;
+  paint.lineWidth = 17;
   paint.stroke();
   paint.strokeStyle = "#087db5";
-  paint.lineWidth = 13;
+  paint.lineWidth = 10;
   paint.stroke();
   map.addImage(JOURNEY_SITE_ARROW_IMAGE, paint.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
 }
@@ -534,6 +533,26 @@ function animateJourneyHighlight(map: import("maplibre-gl").Map, on: boolean) {
   highlightFrames.set(map, requestAnimationFrame(tick));
 }
 
+const arrowFrames = new WeakMap<object, number>();
+
+/** Bobs the recommended-site arrow up and down. */
+function animateJourneySiteArrow(map: import("maplibre-gl").Map, on: boolean) {
+  const frame = arrowFrames.get(map);
+  if (!on || typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    arrowFrames.delete(map);
+    return;
+  }
+  if (frame !== undefined) return;
+  const tick = (now: number) => {
+    if (!map.getLayer("journey-site-arrows")) { arrowFrames.delete(map); return; }
+    const bounce = Math.abs(Math.sin(now / 380));
+    map.setLayoutProperty("journey-site-arrows", "icon-offset", [0, -10 - bounce * 14]);
+    arrowFrames.set(map, requestAnimationFrame(tick));
+  };
+  arrowFrames.set(map, requestAnimationFrame(tick));
+}
+
 export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSON.FeatureCollection) {
   if (!map.hasImage(JOURNEY_SITE_ARROW_IMAGE)) registerJourneySiteArrows(map);
   ensureJourneyLayers(map as unknown as MinimalMapLike, data);
@@ -541,4 +560,5 @@ export function updateJourneyLayers(map: import("maplibre-gl").Map, data: GeoJSO
 
   const highlighted = data.features.some(feature => feature.properties?.highlight);
   animateJourneyHighlight(map, highlighted);
+  animateJourneySiteArrow(map, data.features.some(feature => feature.properties?.recommended));
 }
