@@ -215,3 +215,4 @@
   @keyframes journey-poor-pulse { 0%, 100% { box-shadow: 0 0 0 0 #d6342c00; } 50% { box-shadow: 0 0 0 6px #d6342c2e; } }
   @keyframes journey-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 }
+.journey-card .journey-tagline { margin-top: .35rem; color: var(--ink); font: 700 clamp(1.05rem, 1.8vw, 1.25rem)/1.3 var(--font-display, var(--font-sans)); text-wrap: balance; }
