@@ -9,7 +9,7 @@ import { HOME_PRESETS } from "@/engine/homePresets";
 import { SCORING_SPECS } from "@/engine/scoring";
 import { invokeAiFeature } from "@/lib/ai/client";
 import type { LifeWeightsAiOutput } from "@/lib/ai/validator";
-import FitPreview, { type PreviewLayer } from "./FitPreview";
+import FitPreview, { type FitMapOverlay, type PreviewLayer } from "./FitPreview";
 import "./journey-intro.css";
 
 const EXAMPLE = "Two school-age kids, parks nearby, and a quick walk to the train.";
@@ -38,7 +38,10 @@ type Speech = {
   start: () => void;
 };
 
-export default function JourneyIntro({ region }: { region?: RegionCells | null }) {
+export default function JourneyIntro({ region, onMapChange }: {
+  region?: RegionCells | null;
+  onMapChange: (overlay: FitMapOverlay) => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const requestCounter = useRef(0);
   const [sentence, setSentence] = useState(EXAMPLE);
@@ -46,7 +49,7 @@ export default function JourneyIntro({ region }: { region?: RegionCells | null }
   const [applied, setApplied] = useState<LifeWeightsAiOutput | null>(null);
   const [clarifications, setClarifications] = useState<Clarification[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
-  const [layer, setLayer] = useState<PreviewLayer>("clinics_800m");
+  const [layer, setLayer] = useState<PreviewLayer>("street");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const coverage = useMemo(() => new Set(ALL_NUMERIC_FEATURES.filter(key =>
@@ -154,8 +157,8 @@ export default function JourneyIntro({ region }: { region?: RegionCells | null }
   ]));
   const hasScoredWeight = weights.some(([key, weight]) => weight > 0 && coverage.has(key));
 
-  return <div className="fit-intro" ref={root}>
-    <section id="chapter-city" className="fit-hero" aria-labelledby="fit-hero-title" data-fit-reveal>
+  return <div id="chapter-city" className="fit-intro" ref={root}>
+    <section className="fit-hero" aria-labelledby="fit-hero-title" data-fit-reveal>
       <div className="fit-hero-content">
         <p className="fit-kicker">Neighbourhood fit, in your own words</p>
         <h1 id="fit-hero-title">Describe the life you want. See where in the city fits.</h1>
@@ -206,7 +209,7 @@ export default function JourneyIntro({ region }: { region?: RegionCells | null }
           <button className="btn btn-primary btn-sm" disabled={!hasScoredWeight}>Show my fit <JourneyIcon kind="arrow" /></button>
         </form>}
       </div>
-      <FitPreview region={region} layer={layer} applied={applied} onLayerChange={setLayer} />
+      <FitPreview region={region} layer={layer} applied={applied} onLayerChange={setLayer} onMapChange={onMapChange} />
     </section>
 
     <section className="fit-explainer" aria-labelledby="fit-explainer-title" data-fit-reveal>

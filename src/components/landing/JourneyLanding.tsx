@@ -10,6 +10,7 @@ import LazyCityMap from "@/components/LazyCityMap";
 import ProvenanceTable, { formatFeatureValue } from "@/components/ProvenanceTable";
 import DraggableJourneyCard from "./DraggableJourneyCard";
 import JourneyIntro from "./JourneyIntro";
+import type { FitMapOverlay } from "./FitPreview";
 import { JourneyIcon } from "@/components/icons";
 import { runRoutingWorker } from "@/engine/routing/client";
 import { type RouteResult } from "@/engine/routing/dijkstra";
@@ -114,6 +115,7 @@ export default function JourneyLanding() {
   const [shopTab, setShopTab] = useState(0);
   const [routeTab, setRouteTab] = useState(0);
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [fitMap, setFitMap] = useState<FitMapOverlay | null>(null);
   const [interactive, setInteractive] = useState(false);
   const [routeNear, setRouteNear] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
@@ -225,11 +227,12 @@ export default function JourneyLanding() {
     }
     return [[west, south], [east, north]];
   }, [drawableRoutes]);
-  const active = useJourneyCamera(map, stage, interactive, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined);
+  const active = useJourneyCamera(map, stage, interactive, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined, fitMap?.centre);
   useJourneyRouteDetails(map, active === 3, drawableRoutes, bundle?.reports);
   useJourneyRouteDots(map, active === 3, drawableRoutes);
   const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
     const features: GeoJSON.Feature[] = [];
+    if (active === 0 && fitMap) features.push(...fitMap.features);
     if (active === 1 && chosen) {
       features.push(polygon(chosen.cell.h3, chosenColor, true));
       for (const kinds of [["clinic", "hospital", "doctors"], ["park"]]) {
@@ -265,7 +268,7 @@ export default function JourneyLanding() {
       });
     }
     return { type: "FeatureCollection", features };
-  }, [active, cafeHeat, cafePois, chosen, chosenColor, drawableRoutes, endpoints, pois, shopTab, shops, site]);
+  }, [active, cafeHeat, cafePois, chosen, chosenColor, drawableRoutes, endpoints, fitMap, pois, shopTab, shops, site]);
 
   const chapter = CHAPTERS[active]!;
   const place = active === 1 ? chosen?.cell.h3
@@ -279,9 +282,8 @@ export default function JourneyLanding() {
     <SiteHeader />
 
     <main>
-      <JourneyIntro region={resources?.cells} />
       <div className="journey-stage">
-        <div ref={stage} className="journey-map">
+        <div ref={stage} className="journey-map" role="region" aria-label="Kuala Lumpur street map">
           <LazyCityMap cells={[]} valueKey="fit" palette={HOME_PALETTE} showColumns={false}
             selectedCellId={null} is3d={false} centre={[...CHAPTERS[0].centre]} zoom={CHAPTERS[0].zoom}
             interactive={interactive} showControls={false} onReady={setMap} journeyFeatures={journeyFeatures} />
@@ -294,6 +296,7 @@ export default function JourneyLanding() {
           </nav>
         </div>
         <div className="journey-chapters">
+          <JourneyIntro region={resources?.cells} onMapChange={setFitMap} />
           <section id="chapter-stay" className="journey-scene">
             <DraggableJourneyCard className="journey-home">
               <p className="journey-kicker">Where to stay</p>

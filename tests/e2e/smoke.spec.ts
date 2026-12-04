@@ -5,11 +5,16 @@ test.describe("BetterPlace smoke tests", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: /Describe the life you want/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "AI that listens. An engine that counts." })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Every question about where/ })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Clinics by neighbourhood in Kuala Lumpur" })).toBeVisible();
-    await page.getByRole("button", { name: "Rail access", exact: true }).click();
-    await expect(page.getByRole("img", { name: "Rail access by neighbourhood in Kuala Lumpur" })).toBeVisible();
+    const streetMap = page.getByRole("region", { name: "Kuala Lumpur street map" }).locator("canvas");
+    await expect(streetMap).toHaveCount(1);
+    const layers = page.getByRole("group", { name: "Map layer" });
+    await expect(layers.getByRole("button", { name: "Street map" })).toHaveAttribute("aria-pressed", "true");
+    await layers.getByRole("button", { name: "Rail access", exact: true }).click();
+    await expect(layers.getByRole("button", { name: "Rail access" })).toHaveAttribute("aria-pressed", "true");
+    for (const title of ["Describe the life you want", "AI that listens", "Every question about where"]) {
+      await page.getByRole("heading", { name: new RegExp(title) }).scrollIntoViewIfNeeded();
+      await expect(streetMap).toBeInViewport({ ratio: 0.9 });
+    }
     await page.goto("/#chapter-stay");
     const handle = page.locator("#chapter-stay").getByRole("button", { name: "Move card" });
     await expect(handle).toBeInViewport();
@@ -70,8 +75,8 @@ test.describe("BetterPlace smoke tests", () => {
     await page.getByLabel(/Distance to rail station/).fill("95");
     await page.getByRole("button", { name: "Show my fit" }).click();
     await expect(page.getByRole("heading", { name: "Your best matches" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "My fit by neighbourhood in Kuala Lumpur" })).toBeVisible();
-    await expect(page.getByLabel("Kuala Lumpur neighbourhood map").getByRole("cell", { name: /OpenStreetMap/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "My fit", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: "Neighbourhood map layers and results" }).getByRole("cell", { name: /OpenStreetMap/ })).toBeVisible();
     const nextArea = page.getByRole("button", { name: /^Area 2/ });
     await nextArea.click();
     await expect(nextArea).toHaveAttribute("aria-pressed", "true");

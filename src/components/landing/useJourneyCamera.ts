@@ -11,10 +11,11 @@ export function useJourneyCamera(
   homeCentre?: Coordinate,
   routeBounds?: [Coordinate, Coordinate],
   shopCentre?: Coordinate,
+  fitCentre?: Coordinate,
 ) {
   const [active, setActive] = useState(0);
-  const focusRef = useRef({ homeCentre, routeBounds, shopCentre });
-  focusRef.current = { homeCentre, routeBounds, shopCentre };
+  const focusRef = useRef({ homeCentre, routeBounds, shopCentre, fitCentre });
+  focusRef.current = { homeCentre, routeBounds, shopCentre, fitCentre };
   useEffect(() => {
     const chapters = CHAPTERS.map(chapter => document.getElementById(`chapter-${chapter.id}`));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -35,12 +36,13 @@ export function useJourneyCamera(
     function cameraTarget(index: number): Target {
       const chapter = CHAPTERS[index]!;
       const selection = focusRef.current;
-      const centre = index === 1 ? selection.homeCentre : index === 2 ? selection.shopCentre : undefined;
-      const zoom = index === 2 && selection.shopCentre ? 14.1 : chapter.zoom;
+      const fitFocused = index === 0 && !!selection.fitCentre;
+      const centre = index === 0 ? selection.fitCentre : index === 1 ? selection.homeCentre : index === 2 ? selection.shopCentre : undefined;
+      const zoom = fitFocused || (index === 2 && selection.shopCentre) ? 14.1 : chapter.zoom;
       const fallback = { centre: centre ?? chapter.centre, zoom };
-      if (!map || (index !== 2 && index !== 3)) return fallback;
+      if (!map || (!fitFocused && index !== 2 && index !== 3)) return fallback;
 
-      const card = chapters[index]?.querySelector(".journey-card")?.getBoundingClientRect();
+      const card = chapters[index]?.querySelector(fitFocused ? ".fit-hero-content" : ".journey-card")?.getBoundingClientRect();
       const viewport = map.getContainer().getBoundingClientRect();
       const mobile = viewport.width <= 680;
       const margin = mobile ? 24 : 50;
@@ -52,8 +54,8 @@ export function useJourneyCamera(
       const padding = {
         left: !mobile && cardOnLeft ? horizontalInset : margin,
         right: !mobile && !cardOnLeft ? horizontalInset : margin,
-        bottom: mobile && cardBelow ? verticalInset : 58,
-        top: mobile && !cardBelow ? verticalInset : margin,
+        bottom: mobile && cardBelow && !fitFocused ? verticalInset : 58,
+        top: mobile && !cardBelow && !fitFocused ? verticalInset : margin,
       };
       const [lng, lat] = fallback.centre;
       const bounds: [Coordinate, Coordinate] | undefined = index === 3 ? selection.routeBounds
@@ -77,9 +79,11 @@ export function useJourneyCamera(
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
       last = now;
       const focus = window.innerHeight * 0.5;
-      const centres = chapters.map(section => {
+      const centres = chapters.map((section, index) => {
         const rect = section?.getBoundingClientRect();
-        return rect ? rect.top + rect.height / 2 : Infinity;
+        if (!rect) return Infinity;
+        // Hold the city camera through the three introductory sections.
+        return index === 0 ? rect.bottom - Math.min(rect.height / 2, window.innerHeight / 3) : rect.top + rect.height / 2;
       });
       const best = centres.reduce((closest, centre, index) =>
         Math.abs(centre - focus) < Math.abs(centres[closest]! - focus) ? index : closest, 0);

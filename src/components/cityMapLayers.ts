@@ -401,6 +401,17 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   map.addSource(JOURNEY_SOURCE_ID, { type: "geojson", data });
   const color = ["coalesce", ["get", "color"], ROUTE_BLUE];
   map.addLayer({
+    id: "journey-fit-heat", source: JOURNEY_SOURCE_ID, type: "heatmap",
+    filter: ["has", "fitIntensity"],
+    paint: {
+      "heatmap-weight": ["get", "fitIntensity"],
+      "heatmap-radius": ["interpolate", ["exponential", 1.6], ["zoom"], 9, 6, 12, 19, 15, 55],
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+        0, "rgba(18,124,108,0)", 0.25, "#a7e3d4", 0.55, "#35b3a1", 1, "#075957"],
+      "heatmap-opacity": 0.52,
+    },
+  }, labels);
+  map.addLayer({
     id: "journey-cafe-heat", source: JOURNEY_SOURCE_ID, type: "fill",
     filter: ["has", "density"],
     paint: {
@@ -446,7 +457,7 @@ export function ensureJourneyLayers(map: MinimalMapLike, data: GeoJSON.FeatureCo
   }, labels);
   map.addLayer({
     id: "journey-points", source: JOURNEY_SOURCE_ID, type: "circle",
-    filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "recommended"]]],
+    filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "recommended"]], ["!", ["has", "fitIntensity"]]],
     paint: { "circle-color": color, "circle-radius": 6, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2 },
   }, labels);
   map.addLayer({
