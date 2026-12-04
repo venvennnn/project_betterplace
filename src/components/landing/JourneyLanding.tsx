@@ -315,8 +315,9 @@ export default function JourneyLanding() {
 
           <section id="chapter-stay" className="journey-scene">
             <DraggableJourneyCard className="journey-home">
-              <p className="journey-kicker">Deciding where you want to stay?</p>
-              <h2>Same park. Different blocks. Very different lives.</h2>
+              <p className="journey-kicker">Where to stay</p>
+              <h2>Deciding where you want to stay?</h2>
+              <p className="journey-tagline">Same park. Different blocks. Very different lives.</p>
               <p>Compare nearby blocks using the family fit preset, with access to parks, clinics and transit shown alongside air quality.</p>
               {!resources ? <Loading /> : !resources.cells || !chosen ? null :
                 <Tabs id="Residential cells" options={home.map(({ fit }, index) => <span className={`journey-cell-tab${isPoorFit(fit.score) ? " journey-cell-tab-poor" : ""}`}>
@@ -338,8 +339,9 @@ export default function JourneyLanding() {
 
           <section id="chapter-coffee" className="journey-scene">
             <DraggableJourneyCard className="journey-shops">
-              <p className="journey-kicker">Deciding where to open your next shop?</p>
-              <h2>Don’t open where the hype is. Open where the gap is.</h2>
+              <p className="journey-kicker">Open a shop</p>
+              <h2>Deciding where to open your next shop?</h2>
+              <p className="journey-tagline">Don’t open where the hype is. Open where the gap is.</p>
               <p>Compare mapped café clusters with a site selected for low competition and nearby transit.</p>
               {!resources ? <Loading /> : !resources.cells ? null :
                 <Tabs id="Shop views" options={["Café heatmap", "Existing clusters", site ? shopBadge(site.features.population) : "Site recommendation"]} selected={shopTab} onChange={setShopTab}>
@@ -368,11 +370,12 @@ export default function JourneyLanding() {
 
           <section id="chapter-routes" ref={routeChapter} className="journey-scene">
             <DraggableJourneyCard className="journey-routes">
-              <p className="journey-kicker">Deciding which route to take?</p>
-              <h2 className="journey-swap" key={`${routeStart}-${routeTab}-${routeIssues ?? "none"}`}>{routeIssues == null
+              <p className="journey-kicker">Walk freely</p>
+              <h2>Deciding which route to take?</h2>
+              <p className="journey-tagline journey-swap" key={`${routeStart}-${routeTab}-${routeIssues ?? "none"}`}>{routeIssues == null
                 ? "The same trip can feel very different."
                 : routeIssues === 0 ? "No issues on this route."
-                : <>There {routeIssues === 1 ? "is" : "are"} <span className="journey-issue-count">{routeIssues}</span> issue{routeIssues === 1 ? "" : "s"} on this route.</>}</h2>
+                : <>There {routeIssues === 1 ? "is" : "are"} <span className="journey-issue-count">{routeIssues}</span> issue{routeIssues === 1 ? "" : "s"} on this route.</>}</p>
               <p>Compare four routes through the street network. Hover or tap a line for trip details.</p>
               {origins.length > 1 && <label className="journey-route-start">Start from
                 <select value={routeStart} onChange={event => { setRoutes([]); setShortest(null); setRouteStart(event.target.value); }}>
