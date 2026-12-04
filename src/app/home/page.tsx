@@ -715,6 +715,7 @@ export default function HomeProductPage() {
               <div className="glass-panel map-bottom-center">
                 <span className="label-xs">Fit</span>
                 <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                  <span className="label-xs">0</span>
                   {HOME_PALETTE.map((hex) => (
                     <span
                       key={hex}
@@ -727,6 +728,7 @@ export default function HomeProductPage() {
                       }}
                     />
                   ))}
+                  <span className="label-xs">100</span>
                   <span
                     title="Data unavailable"
                     style={{

@@ -1,11 +1,11 @@
 import type { Palette5, ProductId } from "./contracts";
 
 export const HOME_PALETTE: Palette5 = [
-  "#D4EEE6",
-  "#86D3BC",
-  "#2AAA8C",
-  "#127C6C",
-  "#0B4F57",
+  "#C62828",
+  "#EF7D21",
+  "#F4D03F",
+  "#8ABF42",
+  "#168044",
 ];
 
 export const SHOPS_PALETTE: Palette5 = [
