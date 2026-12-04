@@ -21,6 +21,7 @@ import { CHAPTERS, ROUTE_ORIGINS, ROUTE_DESTINATION } from "./chapters";
 import { connectedSources, isPoorFit, nearestPoi, routeFacts, selectHomeCells, selectShops, shopBadge } from "./journeyData";
 import { useJourneyCamera } from "./useJourneyCamera";
 import { useJourneyRouteDetails, ROUTE_COLORS } from "./useJourneyRouteDetails";
+import { useJourneyRouteDots } from "./useJourneyRouteDots";
 import "./journey.css";
 
 const REGION = DEFAULT_REGION;
@@ -225,6 +226,7 @@ export default function JourneyLanding() {
   }, [drawableRoutes]);
   const active = useJourneyCamera(map, stage, interactive, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined);
   useJourneyRouteDetails(map, active === 3, drawableRoutes, bundle?.reports);
+  useJourneyRouteDots(map, active === 3, drawableRoutes);
   const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
     const features: GeoJSON.Feature[] = [];
     if (active === 1 && chosen) {
