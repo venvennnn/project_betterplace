@@ -255,20 +255,11 @@ export default function CityMap({
   }
 
   return (
-    <div
-      className={`city-map-root ${className}`}
-      style={{
-        position: "relative",
-        width: "100%",
-        height: "100%",
-        minHeight: 420,
-        background: "var(--map-bg)",
-      }}
-    >
+    <div className={`city-map-root ${className}`}>
       <div
         ref={containerRef}
+        className="city-map-canvas-host"
         data-testid="city-map-canvas-host"
-        style={{ position: "absolute", inset: 0 }}
       />
 
       <div className="map-controls-tr">
