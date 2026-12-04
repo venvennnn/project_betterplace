@@ -5,6 +5,7 @@ import type { RegionCells } from "@/contracts";
 import ProvenanceTable from "@/components/ProvenanceTable";
 import { computeFit } from "@/engine/fit";
 import type { LifeWeightsAiOutput } from "@/lib/ai/validator";
+import { cellSource } from "./journeyData";
 
 const NUMBER = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 
@@ -74,8 +75,11 @@ export default function FitPreview({ region, applied, onMapChange }: {
             Area {index + 1} · {NUMBER.format(match.score)}%
           </button>)}
         </div>
-        <p className="fit-note">Map cell {selected.cell.h3} · {selected.cell.centre[1].toFixed(4)}°N, {selected.cell.centre[0].toFixed(4)}°E</p>
-        <ProvenanceTable cell={selected.cell} meta={region.meta} highlightKeys={selected.fit.usedFeatures} hideMissing />
+        <p className="fit-note">{cellSource(region, selected.fit.usedFeatures, "Regional open data")}</p>
+        <details>
+          <summary>See source data</summary>
+          <ProvenanceTable cell={selected.cell} meta={region.meta} highlightKeys={selected.fit.usedFeatures} hideMissing />
+        </details>
         {!!selected.fit.penaltiesApplied.length && <p className="fit-note">Score adjustments: {selected.fit.penaltiesApplied
           .map(({ label, amount }) => `${label} (−${amount})`).join(", ")}.</p>}
       </> : <p className="fit-note">No mapped areas meet these priorities and limits. Review them and try again.</p>}

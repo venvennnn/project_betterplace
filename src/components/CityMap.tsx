@@ -36,6 +36,7 @@ export default function CityMap({
   className = "",
   interactive = true,
   showControls = true,
+  showAttribution = true,
   onReady,
   journeyFeatures,
 }: CityMapProps) {
@@ -79,7 +80,7 @@ export default function CityMap({
         zoom,
         pitch: is3d ? 55 : 0,
         bearing: is3d ? -20 : 0,
-        attributionControl: {
+        attributionControl: showAttribution && {
           compact: true,
           customAttribution:
             "OpenStreetMap contributors · OpenFreeMap",

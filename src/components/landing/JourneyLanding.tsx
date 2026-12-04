@@ -1,421 +1,298 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { cellToBoundary, gridDisk } from "h3-js";
-import type { Map as MapLibreMap } from "maplibre-gl";
-import type { BarrierReport, H3Cell, MobilityProfile, PedestrianGraph, RegionCells } from "@/contracts";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { SiteHeader } from "@/components/AppShell";
+import type { Map as MapLibreMap, Marker } from "maplibre-gl";
+import type { H3Cell, PedestrianGraph, RegionCells } from "@/contracts";
 import LazyCityMap from "@/components/LazyCityMap";
-import ProvenanceTable, { formatFeatureValue } from "@/components/ProvenanceTable";
-import DraggableJourneyCard from "./DraggableJourneyCard";
-import JourneyIntro from "./JourneyIntro";
-import type { FitMapOverlay } from "./FitPreview";
+import { BrandLogo } from "@/components/AppShell";
 import { JourneyIcon } from "@/components/icons";
 import { runRoutingWorker } from "@/engine/routing/client";
-import { type RouteResult } from "@/engine/routing/dijkstra";
-import { MOBILITY_PRESETS, SHORTEST_WALK_PROFILE } from "@/engine/routing/profiles";
+import type { RouteResult } from "@/engine/routing/dijkstra";
+import { MOBILITY_PRESETS } from "@/engine/routing/profiles";
 import { fetchBarrierReports } from "@/lib/reportsStore";
-import { fetchRegionCells, fetchRegionGraph, fetchRegionPois, type RegionPoi, type RegionPois } from "@/lib/regionData";
+import { fetchRegionCells, fetchRegionGraph } from "@/lib/regionData";
 import { HOME_PALETTE, ROUTE_BLUE } from "@/palettes";
 import { DEFAULT_REGION } from "@/regions";
-import { CHAPTERS, ROUTE_ORIGINS, ROUTE_DESTINATION } from "./chapters";
-import { connectedSources, isPoorFit, nearestPoi, routeFacts, selectHomeCells, selectShops, shopBadge } from "./journeyData";
-import { useJourneyCamera } from "./useJourneyCamera";
-import { useJourneyRouteDetails, ROUTE_COLORS } from "./useJourneyRouteDetails";
+import Chapter, { NotConnected } from "./Chapter";
+import { CHAPTERS, ROUTE_DESTINATION, ROUTE_ORIGIN, type ChapterConfig } from "./chapters";
+import JourneyIntro from "./JourneyIntro";
+import type { FitMapOverlay } from "./FitPreview";
+import { blockPolygon, boundsOf, careData, cellSource, formatMetric, mapPoint, nearestBlock, nearestRailStation, shopData, withBuildDate } from "./journeyData";
+import { useActiveStory, useJourneyCamera } from "./useJourneyCamera";
 import { useJourneyRouteDots } from "./useJourneyRouteDots";
 import "./journey.css";
 
-const REGION = DEFAULT_REGION;
-const CITY_NAME = "Kuala Lumpur";
-const WAYPOINT_ICONS = ["map", "home", "shop", "walk", "data"] as const;
-const PROFILES = Object.values(MOBILITY_PRESETS);
-const HOME_FEATURES = ["rail_dist_m", "clinics_800m", "parks_800m", "air_temp_c", "pm25"] as const;
 const EMPTY_CELLS: H3Cell[] = [];
-const EMPTY_POIS: RegionPoi[] = [];
-const SITE_COLOR = "#b9740b";
-const RECOMMENDED_COLOR = "#29a7e5";
-const HOME_COLOR = "#127c6c";
-const POOR_FIT_COLOR = "#d6342c";
-const format = (value: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value);
-type Coordinate = [number, number];
-type GraphBundle = { graph: PedestrianGraph; reports: BarrierReport[]; reportsAvailable: boolean };
-type JourneyResources = { cells: RegionCells | null; pois: RegionPois | null };
+const PROFILES = [MOBILITY_PRESETS.walking, MOBILITY_PRESETS.older_adult];
+const ROUTE_COLORS = [ROUTE_BLUE, "#C2410C"];
+const STEPS = [
+  ["You describe it", "Tell us what matters to you in your own words, or use your voice."],
+  ["Check what AI understood", "Review your priorities and answer any follow-up questions."],
+  ["The engine does the maths", "Compare neighbourhoods using the open data behind each fit score."],
+];
 
-function Tabs({ id, options, selected, onChange, children }: {
-  id: string; options: ReactNode[]; selected: number; onChange: (index: number) => void; children: ReactNode;
-}) {
-  const tabId = useId();
-  if (!options.length) return null;
-  return <>
-    <div role="tablist" aria-label={id} className="journey-tabs">
-      {options.map((option, index) => <button
-        key={index} id={`${tabId}-tab-${index}`} type="button" role="tab"
-        aria-selected={index === selected} aria-controls={`${tabId}-panel`} tabIndex={index === selected ? 0 : -1}
-        onClick={() => onChange(index)}
-        onKeyDown={event => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
-            : (index + (event.key === "ArrowLeft" ? -1 : 1) + options.length) % options.length;
-          onChange(next);
-          document.getElementById(`${tabId}-tab-${next}`)?.focus();
-        }}
-      >{option}</button>)}
-    </div>
-    <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-tab-${selected}`} aria-live="polite">{children}</div>
-  </>;
+function StoryNav() {
+  return <header className="glass story-nav">
+    <BrandLogo />
+    <nav aria-label="Products">
+      {CHAPTERS.map(chapter => <Link key={chapter.id} href={chapter.href}>{chapter.name}</Link>)}
+      <Link href="/methodology">Data</Link>
+    </nav>
+    <Link className="story-report" href="/report">Report a barrier</Link>
+  </header>;
 }
 
-function Loading() {
-  return <p className="journey-skeleton" role="status">Loading map data…</p>;
-}
-
-function Source({ name, date }: {name?: string; date?: string}) {
-  return name ? <p className="journey-source">{name}{date && ` · built ${date.slice(0, 10)}`}</p> : null;
-}
-
-function polygon(h3: string, color: string, highlight = false): GeoJSON.Feature {
-  const ring = cellToBoundary(h3, true);
-  return { type: "Feature", properties: { color, highlight }, geometry: { type: "Polygon", coordinates: [ring] } };
-}
-
-function point(coordinates: Coordinate, color: string, name?: string | null): GeoJSON.Feature {
-  return { type: "Feature", properties: { color, ...(name ? { name } : {}) }, geometry: { type: "Point", coordinates } };
-}
-
-export function RouteCard({ profile, route, shortest, graph, reports, reportsAvailable }: {
-  profile: MobilityProfile; route: RouteResult; shortest: RouteResult | null; graph: PedestrianGraph;
-  reports: BarrierReport[]; reportsAvailable: boolean;
-}) {
-  if (!route.found) return <p role="status">{profile.avoidSteps ? "Try another start or walking profile for this trip." : "Try another start for this trip."}</p>;
-  const facts = routeFacts(graph, route, shortest, reports);
-  return <>
-    <dl className="journey-metrics">
-      <div><dt>Length</dt><dd>{format(route.totalDistanceM)} m</dd></div>
-      <div><dt>Travel time</dt><dd>{format(route.totalDistanceM / profile.speedMps / 60)} min at {profile.speedMps} m/s</dd></div>
-      <div><dt>Edges with stairs</dt><dd>{facts.steps}</dd></div>
-      {reportsAvailable && <div><dt>Reviewed barriers on route</dt><dd>{facts.barriersOnRoute}</dd></div>}
-      {reportsAvailable && shortest?.found && <div><dt>Reviewed barriers avoided</dt><dd>{facts.avoided}</dd></div>}
-    </dl>
-    <Source name={graph.meta.source} date={graph.meta.built} />
-    {reportsAvailable && <Source name="Supabase · reviewed community reports" />}
-  </>;
-}
-
-export default function JourneyLanding() {
-  const [resources, setResources] = useState<JourneyResources | null>(null);
-  const [bundle, setBundle] = useState<GraphBundle | null | undefined>(undefined);
-  const [routes, setRoutes] = useState<RouteResult[]>([]);
-  const [shortest, setShortest] = useState<RouteResult | null>(null);
-  const shortestRequests = useRef(new Map<string, Promise<RouteResult>>());
-  const [routeStart, setRouteStart] = useState<string>(ROUTE_ORIGINS[0]);
-  const [routeFailed, setRouteFailed] = useState(false);
-  const [homeTab, setHomeTab] = useState(0);
-  const [shopTab, setShopTab] = useState(0);
-  const [routeTab, setRouteTab] = useState(0);
-  const [map, setMap] = useState<MapLibreMap | null>(null);
-  const [fitMap, setFitMap] = useState<FitMapOverlay | null>(null);
-  const [interactive, setInteractive] = useState(false);
-  const [routeNear, setRouteNear] = useState(false);
-  const stage = useRef<HTMLDivElement>(null);
-  const routeChapter = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([fetchRegionCells(REGION.id), fetchRegionPois(REGION.id)]).then(([cells, pois]) => {
-      if (!cancelled) setResources({ cells: cells.data, pois });
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    const element = routeChapter.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) {
-        setRouteNear(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: "45% 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!routeNear) return;
-    let cancelled = false;
-    Promise.all([fetchRegionGraph(REGION.id), fetchBarrierReports(REGION.id)]).then(([{ data }, reports]) => {
-      if (!cancelled) setBundle(data ? {
-        graph: data, reportsAvailable: reports.source === "supabase",
-        reports: reports.reports.filter(report => report.status === "reviewed" && !report.offline_queued),
-      } : null);
-    });
-    return () => { cancelled = true; };
-  }, [routeNear]);
-
-  const profile = PROFILES[routeTab]!;
-  const route = routes[routeTab];
-  const routeIssues = useMemo(() => {
-    if (!bundle || !route?.found) return null;
-    const facts = routeFacts(bundle.graph, route, null, bundle.reports);
-    return facts.steps + facts.barriersOnRoute;
-  }, [bundle, route]);
-  const origins = useMemo(() => bundle?.graph.pois.filter(poi => ROUTE_ORIGINS.some(id => id === poi.id) && poi.name) ?? [], [bundle]);
-  const endpoints = useMemo(() => bundle ? [
-    bundle.graph.pois.find(poi => poi.id === routeStart),
-    bundle.graph.pois.find(poi => poi.id === ROUTE_DESTINATION),
-  ] : [], [bundle, routeStart]);
-  useEffect(() => {
-    if (!bundle) return;
-    const [from, to] = endpoints;
-    if (!from || !to) return;
-    let cancelled = false;
-    setRoutes([]);
-    setRouteFailed(false);
-    const task = { type: "route" as const, graph: bundle.graph, startNode: from.node, endNode: to.node };
-    const baseline = shortestRequests.current.get(from.id)
-      ?? runRoutingWorker<RouteResult>({ ...task, profile: SHORTEST_WALK_PROFILE, barriers: [] });
-    shortestRequests.current.set(from.id, baseline);
-    const comparisons = runRoutingWorker<RouteResult[]>({
-      ...task, type: "compareRoutes", profiles: PROFILES, barriers: bundle.reports,
-    });
-    Promise.all([comparisons, baseline]).then(([nextRoutes, comparison]) => {
-      if (!cancelled) {
-        setRoutes(nextRoutes);
-        setShortest(comparison);
-      }
-    }).catch(() => {
-      shortestRequests.current.delete(from.id);
-      if (!cancelled) setRouteFailed(true);
-    });
-    return () => { cancelled = true; };
-  }, [bundle, endpoints]);
-
-  const cells = resources?.cells?.cells ?? EMPTY_CELLS;
-  const pois = resources?.pois?.pois ?? EMPTY_POIS;
-  const home = useMemo(() => selectHomeCells(cells, CHAPTERS[1].centre), [cells]);
-  const shops = useMemo(() => selectShops(cells), [cells]);
-  const cafeHeat = useMemo(() => {
-    const coverage = cells.flatMap(cell => cell.features.shops_800m
-      ? [{ h3: cell.h3, count: cell.features.shops_800m.cafe ?? 0 }] : []);
-    const peak = Math.max(1, ...coverage.map(cell => cell.count));
-    return coverage.map(({ h3, count }) => {
-      const feature = polygon(h3, SITE_COLOR);
-      return { ...feature, properties: { density: Math.sqrt(count / peak) } };
-    });
-  }, [cells]);
-  const cafePois = useMemo(() => pois.filter(poi => poi.kind === "cafe"), [pois]);
-  const chosen = home[homeTab];
-  const chosenColor = isPoorFit(chosen?.fit.score ?? null) ? POOR_FIT_COLOR : HOME_COLOR;
-  const site = shops.site?.cell;
-  const chosenRail = chosen && nearestPoi(pois, chosen.cell.centre, ["rail_station"]);
-  const siteRail = site && nearestPoi(pois, site.centre, ["rail_station"]);
-  const sources = useMemo(() => resources?.cells ? connectedSources(resources.cells) : [], [resources]);
-  const drawableRoutes = useMemo(() => routes.flatMap((route, index) =>
-    route.found && route.coordinates.length > 1 ? [{ route, profile: PROFILES[index]!, color: ROUTE_COLORS[index]! }] : []), [routes]);
-
-  const routeBounds = useMemo((): [Coordinate, Coordinate] | undefined => {
-    const points = drawableRoutes.flatMap(({ route }) => route.coordinates);
-    if (!points.length) return;
-    let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
-    for (const [lng, lat] of points) {
-      west = Math.min(west, lng);
-      east = Math.max(east, lng);
-      south = Math.min(south, lat);
-      north = Math.max(north, lat);
-    }
-    return [[west, south], [east, north]];
-  }, [drawableRoutes]);
-  const active = useJourneyCamera(map, stage, interactive, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined, fitMap?.centre);
-  useJourneyRouteDetails(map, active === 3, drawableRoutes, bundle?.reports);
-  useJourneyRouteDots(map, active === 3, drawableRoutes);
-  const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
-    const features: GeoJSON.Feature[] = [];
-    if (active === 0 && fitMap) features.push(...fitMap.features);
-    if (active === 1 && chosen) {
-      features.push(polygon(chosen.cell.h3, chosenColor, true));
-      for (const kinds of [["clinic", "hospital", "doctors"], ["park"]]) {
-        const poi = nearestPoi(pois, chosen.cell.centre, kinds);
-        if (poi) features.push(point([poi.lng, poi.lat], chosenColor, poi.name));
-      }
-    }
-    if (active === 2) {
-      const clusters = new Set(shops.clusters.map(cell => cell.h3));
-      if (shopTab !== 2) {
-        features.push(...cafeHeat);
-        for (const poi of cafePois) if (shopTab === 1 && clusters.has(poi.h3)) features.push(point([poi.lng, poi.lat], SITE_COLOR, poi.name));
-      }
-      if (site) {
-        if (shopTab !== 1) for (const h3 of gridDisk(site.h3, 1)) features.push(polygon(h3, RECOMMENDED_COLOR));
-        features.push({
-          type: "Feature",
-          properties: { recommended: true, name: "Recommended café site" },
-          geometry: { type: "Point", coordinates: site.centre },
-        });
-      }
-    }
-    if (active === 3 && drawableRoutes.length) {
-      const first = drawableRoutes[0]!.route.coordinates;
-      features.push(point(first[0]!, "#127c6c", endpoints[0]?.name ?? "Start"));
-      features.push(point(first.at(-1)!, ROUTE_BLUE, endpoints[1]?.name ?? "Finish"));
-      drawableRoutes.forEach(({ route, profile, color }, index) => {
-        features.push({
-          type: "Feature",
-          properties: { profile: profile.id, color, offset: (index - (drawableRoutes.length - 1) / 2) * 7 },
-          geometry: { type: "LineString", coordinates: route.coordinates },
-        });
-      });
-    }
-    return { type: "FeatureCollection", features };
-  }, [active, cafeHeat, cafePois, chosen, chosenColor, drawableRoutes, endpoints, fitMap, pois, shopTab, shops, site]);
-
-  const chapter = CHAPTERS[active]!;
-  const place = active === 1 ? chosen?.cell.h3
-    : active === 2 ? (shopTab === 2 ? site?.h3 : CITY_NAME) : active === 3 ? endpoints[0]?.name : CITY_NAME;
-  const source = resources?.cells?.meta;
-  const shopsSource = source?.sources.shops_800m;
-  const hasMeteo = sources.some(item => item.connected && (item.feature === "air_temp_c" || item.feature === "pm25"));
-  const hasWorldPop = sources.some(item => item.connected && (item.feature === "population" || item.feature === "pop65"));
-
-  return <div className="journey">
-    <SiteHeader />
-
-    <main>
-      <div className="journey-stage">
-        <div ref={stage} className="journey-map" role="region" aria-label="Kuala Lumpur street map">
-          <LazyCityMap cells={[]} valueKey="fit" palette={HOME_PALETTE} showColumns={false}
-            selectedCellId={null} is3d={false} centre={[...CHAPTERS[0].centre]} zoom={CHAPTERS[0].zoom}
-            interactive={interactive} showControls={false} onReady={setMap} journeyFeatures={journeyFeatures} />
-          <div className="journey-place">{place ?? chapter.label}</div>
-        </div>
-        <div className="journey-waypoint-dock">
-          <nav className="journey-waypoints" aria-label="Journey waypoints">
-            {CHAPTERS.map((section, index) => <a href={`#chapter-${section.id}`} key={section.id}
-              aria-current={active === index ? "location" : undefined} aria-label={section.label} title={section.label}>
-              <JourneyIcon kind={WAYPOINT_ICONS[index]!} />
-            </a>)}
-          </nav>
-        </div>
-        <div className="journey-chapters">
-          <JourneyIntro region={resources?.cells} onMapChange={setFitMap} />
-          <section id="chapter-stay" className="journey-scene">
-            <DraggableJourneyCard className="journey-home">
-              <p className="journey-kicker">Where to stay</p>
-              <h2>Deciding where you want to stay?</h2>
-              <p className="journey-tagline">Same park. Different blocks. Very different lives.</p>
-              <p>Compare nearby blocks using the family fit preset, with access to parks, clinics and transit shown alongside air quality.</p>
-              {!resources ? <Loading /> : !resources.cells || !chosen ? null :
-                <Tabs id="Residential cells" options={home.map(({ fit }, index) => <span className={`journey-cell-tab${isPoorFit(fit.score) ? " journey-cell-tab-poor" : ""}`}>
-                  Cell {String.fromCharCode(65 + index)}
-                  {fit.score != null && <span className="journey-fit-circle" style={{ "--fit": `${fit.score}%`, animationDelay: `${index * .12}s` } as CSSProperties}>
-                    <span>{format(fit.score)}%</span>
-                  </span>}
-                </span>)}
-                  selected={homeTab} onChange={setHomeTab}>
-                  <div className="journey-detail journey-swap" key={chosen.cell.h3}>
-                    {chosenRail?.name && <p><strong>Nearest station</strong> · {chosenRail.name}</p>}
-                    <ProvenanceTable cell={chosen.cell} meta={resources.cells.meta} highlightKeys={[...HOME_FEATURES]} hideMissing />
-                    <Source name={resources.pois?.meta.source} date={resources.pois?.meta.built} />
-                  </div>
-                </Tabs>}
-              <Link href="/home">Open BetterPlace Home</Link>
-            </DraggableJourneyCard>
-          </section>
-
-          <section id="chapter-coffee" className="journey-scene">
-            <DraggableJourneyCard className="journey-shops">
-              <p className="journey-kicker">Open a shop</p>
-              <h2>Deciding where to open your next shop?</h2>
-              <p className="journey-tagline">Don’t open where the hype is. Open where the gap is.</p>
-              <p>Compare mapped café clusters with a site selected for low competition and nearby transit.</p>
-              {!resources ? <Loading /> : !resources.cells ? null :
-                <Tabs id="Shop views" options={["Café heatmap", "Existing clusters", site ? shopBadge(site.features.population) : "Site recommendation"]} selected={shopTab} onChange={setShopTab}>
-                  <div className="journey-detail">
-                    {shopTab !== 2 && <>
-                      {resources.pois && <p>{format(cafePois.length)} cafés mapped in {CITY_NAME}</p>}
-                      <p className="journey-heat-legend"><span>Fewer cafés</span><span aria-hidden="true" /><span>More cafés</span></p>
-                      {shopTab === 1 && <ul>{shops.clusters.map(cell => <li key={cell.h3}>{cell.h3} · {format(cell.features.shops_800m?.cafe ?? 0)} nearby cafés</li>)}</ul>}
-                      <Source name={shopsSource?.source} date={shopsSource?.date} />
-                      <Source name={resources.pois?.meta.source} date={resources.pois?.meta.built} />
-                    </>}
-                    {shopTab !== 1 && (site ? <>
-                      <h3><span className="journey-site-key" aria-hidden="true" />Recommended café site</h3>
-                      <p>{shops.site?.reason}</p>
-                      <dl className="journey-metrics">
-                        {site.features.rail_dist_m != null && <div><dt>Nearest rail</dt><dd>{formatFeatureValue("rail_dist_m", site.features.rail_dist_m)}{siteRail?.name && ` · ${siteRail.name}`}</dd></div>}
-                        {site.features.population != null && <div><dt>Residents</dt><dd>{format(site.features.population)}</dd></div>}
-                      </dl>
-                      <Source name={shopsSource?.source} date={shopsSource?.date} />
-                    </> : null)}
-                  </div>
-                </Tabs>}
-              <Link href="/shops">Open BetterPlace Shops</Link>
-            </DraggableJourneyCard>
-          </section>
-
-          <section id="chapter-routes" ref={routeChapter} className="journey-scene">
-            <DraggableJourneyCard className="journey-routes">
-              <p className="journey-kicker">Walk freely</p>
-              <h2>Deciding which route to take?</h2>
-              <p className="journey-tagline journey-swap" key={`${routeStart}-${routeTab}-${routeIssues ?? "none"}`}>{routeIssues == null
-                ? "The same trip can feel very different."
-                : routeIssues === 0 ? "No issues on this route."
-                : <>There {routeIssues === 1 ? "is" : "are"} <span className="journey-issue-count">{routeIssues}</span> issue{routeIssues === 1 ? "" : "s"} on this route.</>}</p>
-              <p>Compare four routes through the street network. Hover or tap a line for trip details.</p>
-              {origins.length > 1 && <label className="journey-route-start">Start from
-                <select value={routeStart} onChange={event => { setRoutes([]); setShortest(null); setRouteStart(event.target.value); }}>
-                  {origins.map(origin => <option key={origin.id} value={origin.id}>{origin.name}</option>)}
-                </select>
-              </label>}
-              {endpoints[0]?.name && endpoints[1]?.name && <p><strong>{endpoints[0].name} → {endpoints[1].name}</strong></p>}
-              <Tabs id="Walking profiles" options={PROFILES.map((profile, index) => <span className="journey-route-key">
-                  <i aria-hidden="true" style={{ background: ROUTE_COLORS[index] }} />{profile.label}
-                </span>)} selected={routeTab} onChange={setRouteTab}>
-                <div className="journey-detail">{bundle && route
-                  ? <RouteCard profile={profile} route={route} shortest={shortest} graph={bundle.graph} reports={bundle.reports} reportsAvailable={bundle.reportsAvailable} />
-                  : routeFailed || (bundle && endpoints.some(endpoint => !endpoint))
-                    ? <Link href="/access">Plan a trip in AccessLens</Link> : bundle === null ? null : <Loading />}</div>
-              </Tabs>
-              <div className="journey-links"><Link href="/access">Open AccessLens</Link><Link href="/care">Open BetterPlace Care</Link><Link href="/report">Report a barrier</Link></div>
-            </DraggableJourneyCard>
-          </section>
-
-          <section id="chapter-sources" className="journey-scene">
-            <DraggableJourneyCard>
-              <p className="journey-kicker">Data sources</p>
-              <h2>Open data, clear limits.</h2>
-              <p>If a number isn’t in the data, we mark it excluded.</p>
-              {!resources ? <Loading /> : !resources.cells ? null : <ul className="journey-source-list">
-                {sources.filter(source => source.connected).map(({ feature, provenance }) => <li key={feature}>
-                  <strong>{feature === "shops_800m" ? "Nearby shops" : feature === "pop65" ? "Older residents" : feature.replaceAll("_", " ")}</strong>
-                  <Source name={provenance.source} date={provenance.date} />
-                </li>)}
-                {bundle && <li><strong>Walking network</strong><Source name={bundle.graph.meta.source} date={bundle.graph.meta.built} /></li>}
-                {resources.pois && <li><strong>Points of interest</strong><Source name={resources.pois.meta.source} date={resources.pois.meta.built} /></li>}
-              </ul>}
-              <div className="journey-links">
-                <button type="button" className="btn btn-primary" aria-pressed={interactive} onClick={() => setInteractive(value => !value)}>
-                  <JourneyIcon kind="map" /> {interactive ? "Resume guided map" : "Explore the map"}
-                </button>
-                <Link href="/methodology">Open methodology</Link>
-              </div>
-            </DraggableJourneyCard>
-          </section>
-        </div>
+function StoryEnd() {
+  return <div className="story-end">
+    <section className="story-how" aria-labelledby="story-how-title">
+      <div className="story-container">
+        <p className="story-eyebrow">How it works</p>
+        <h2 id="story-how-title">AI that listens. An engine that counts.</h2>
+        <ol className="story-steps">
+          {STEPS.map(([title, body], index) => <li key={title}>
+            <span aria-hidden="true">{index + 1}</span>
+            <h3>{title}</h3>
+            <p>{body}</p>
+          </li>)}
+        </ol>
+        <p className="story-callout">Fit scores only use mapped features with a source and a date. Gaps stay out of the score.</p>
       </div>
+    </section>
 
-      <section className="journey-pricing" aria-label="BetterPlace plans">
-        <article><p className="journey-kicker">For residents</p><h2>Free for everyone</h2><p>Find a neighbourhood, compare blocks, plan a walk, and report barriers.</p><Link className="btn btn-primary" href="/home">Start exploring</Link></article>
-        <article><p className="journey-kicker">For teams</p><h2>For portals, retailers and cities</h2><p>Explore site selection, care access, and street repairs.</p><a className="btn btn-primary" href="#contact">Contact</a></article>
-      </section>
-    </main>
-    <footer id="contact" className="journey-footer">
-      <div><strong>BetterPlace</strong><p>OpenStreetMap (ODbL) · OpenFreeMap{hasMeteo && " · Open-Meteo"}{hasWorldPop && " · WorldPop (CC BY 4.0)"}</p></div>
-      <nav aria-label="BetterPlace tools">
-        <Link href="/home">Home</Link><Link href="/shops">Shops</Link><Link href="/care">Care</Link><Link href="/access">AccessLens</Link>
-        <Link href="/report">Report a barrier</Link><Link href="/methodology">Methodology</Link><Link href="/explore">Explore all products</Link>
+    <section className="story-container story-pricing" aria-label="Pricing">
+      <article className="story-residents">
+        <p className="story-eyebrow">For residents</p>
+        <h2>Free for everyone</h2>
+        <p>Personal map, area compare, step-free routes, barrier reports.</p>
+        <Link className="story-button story-button-dark" href="#chapter-city">Start exploring</Link>
+      </article>
+      <article className="story-teams">
+        <p className="story-eyebrow">For teams</p>
+        <h2>Portals, retailers &amp; cities</h2>
+        <p>Fit scores in listings, site selection, care access, ranked street repairs.</p>
+        <a className="story-button story-button-light" href="https://github.com/venvennnn/project_betterplace/issues/new?title=BetterPlace%20for%20teams">Contact us</a>
+      </article>
+    </section>
+
+    <footer className="story-container story-footer">
+      <BrandLogo />
+      <nav aria-label="Attribution">
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap (ODbL)</a>
+        <a href="https://openfreemap.org">OpenFreeMap</a>
+        <a href="https://open-meteo.com">Open-Meteo</a>
+        <Link href="/methodology">Methodology</Link>
       </nav>
     </footer>
+  </div>;
+}
+
+type Snapshot = { metric: string | null | undefined; context?: ReactNode; source: string };
+
+export default function JourneyLanding({ fontClassName = "" }: { fontClassName?: string }) {
+  const story = useRef<HTMLDivElement>(null);
+  const [showMap, setShowMap] = useState(false);
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [cells, setCells] = useState<RegionCells | null>();
+  const [graph, setGraph] = useState<PedestrianGraph | null>();
+  const [graphNeeded, setGraphNeeded] = useState(false);
+  const [routesNeeded, setRoutesNeeded] = useState(false);
+  const [routes, setRoutes] = useState<RouteResult[] | null>();
+  const [fitMap, setFitMap] = useState<FitMapOverlay | null>(null);
+  const active = useActiveStory(story);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShowMap(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    fetchRegionCells(DEFAULT_REGION.id).then(({ data }) => {
+      if (live) setCells(data);
+    });
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!story.current || !("IntersectionObserver" in window)) return;
+    const first = story.current.querySelector("#chapter-home");
+    const last = story.current.querySelector("#chapter-accesslens");
+    const preload = new IntersectionObserver(entries => {
+      for (const { intersectionRatio, target } of entries) {
+        if (intersectionRatio < .01) continue;
+        setGraphNeeded(true);
+        if (target === last) setRoutesNeeded(true);
+        preload.unobserve(target);
+      }
+    }, { threshold: .01 });
+    if (first) preload.observe(first);
+    if (last) preload.observe(last);
+    return () => preload.disconnect();
+  }, []);
+
+  // Also supports landing directly on a chapter via its anchor.
+  useEffect(() => {
+    if (active && active !== "city") setGraphNeeded(true);
+    if (active === "accesslens") setRoutesNeeded(true);
+  }, [active]);
+
+  useEffect(() => {
+    if (!graphNeeded) return;
+    let live = true;
+    fetchRegionGraph(DEFAULT_REGION.id).then(({ data }) => {
+      if (live) setGraph(data);
+    });
+    return () => { live = false; };
+  }, [graphNeeded]);
+
+  const park = graph?.pois.find(poi => poi.id === ROUTE_DESTINATION);
+  const origin = graph?.pois.find(poi => poi.id === ROUTE_ORIGIN);
+
+  useEffect(() => {
+    if (!routesNeeded || graph === undefined) return;
+    if (!graph || !origin || !park) {
+      setRoutes(null);
+      return;
+    }
+    let live = true;
+    fetchBarrierReports(DEFAULT_REGION.id).then(({ reports }) => runRoutingWorker<RouteResult[]>({
+      type: "compareRoutes", graph, startNode: origin.node, endNode: park.node,
+      profiles: PROFILES, barriers: reports.filter(report => report.status === "reviewed" && !report.offline_queued),
+    })).then(result => {
+      if (live) setRoutes(result);
+    }).catch(() => {
+      if (live) setRoutes(null);
+    });
+    return () => { live = false; };
+  }, [graph, origin, park, routesNeeded]);
+
+  const mappedCells = cells?.cells ?? EMPTY_CELLS;
+  const home = useMemo(() => nearestBlock(mappedCells, graph && park ? graph.nodes[park.node] ?? DEFAULT_REGION.centre : DEFAULT_REGION.centre), [mappedCells, graph, park]);
+  const shops = useMemo(() => shopData(mappedCells), [mappedCells]);
+  const railStation = useMemo(() => nearestRailStation(graph, shops.site?.centre), [graph, shops.site]);
+  const siteCentre = shops.site?.centre;
+  useEffect(() => {
+    if (!map || active !== "shops" || !siteCentre) return;
+    let live = true;
+    let marker: Marker | undefined;
+    import("maplibre-gl").then(({ Marker }) => {
+      if (!live) return;
+      const element = document.createElement("div");
+      element.className = "story-site-tag";
+      element.textContent = "Recommended site";
+      marker = new Marker({ element }).setLngLat(siteCentre).addTo(map);
+    });
+    return () => {
+      live = false;
+      marker?.remove();
+    };
+  }, [active, map, siteCentre]);
+  const care = useMemo(() => careData(graph), [graph]);
+  const careBounds = useMemo(() => boundsOf(care.coordinates), [care]);
+  const comparison = useMemo(() => routes?.flatMap((route, index) => route.found && route.coordinates.length > 1
+    ? [{ route, profile: PROFILES[index]!, color: ROUTE_COLORS[index]! }]
+    : []) ?? [], [routes]);
+  const routeBounds = useMemo(() => boundsOf(comparison.flatMap(({ route }) => route.coordinates)), [comparison]);
+  const targets = { city: fitMap?.centre ?? DEFAULT_REGION.centre, home: home?.centre, shops: siteCentre, care: careBounds, accesslens: routeBounds };
+  useJourneyCamera(map, active, active ? targets[active] : undefined);
+  useJourneyRouteDots(map, active === "accesslens", comparison);
+
+  const features = useMemo((): GeoJSON.FeatureCollection => {
+    const items: GeoJSON.Feature[] = [];
+    if (active === "city" && fitMap) items.push(...fitMap.features);
+    if (active === "home" && home) {
+      items.push(blockPolygon(home.h3, { color: "#127C6C", highlight: true }));
+    }
+    if (active === "shops" && shops.peak != null && shops.peak > 0) {
+      for (const { cell, count } of shops.caféCells) {
+        if (count > 0) items.push(mapPoint(cell.centre, { cafeIntensity: Math.sqrt(count / shops.peak) }));
+      }
+    }
+    if (active === "care") {
+      for (const coordinates of care.coordinates) items.push(mapPoint(coordinates, { color: "#5536B0", pointRadius: 4 }));
+    }
+    if (active === "accesslens") {
+      comparison.forEach(({ route, profile, color }, index) => items.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: route.coordinates },
+        properties: { profile: profile.id, color, offset: (index - (comparison.length - 1) / 2) * 7 },
+      }));
+      if (graph && park && graph.nodes[park.node]) {
+        items.push(mapPoint(graph.nodes[park.node]!, { name: park.name, color: "#C2410C" }));
+      }
+    }
+    return { type: "FeatureCollection", features: items };
+  }, [active, fitMap, home, shops, care, graph, park, comparison]);
+
+  const homeFeatures = home?.features;
+  const clinics = homeFeatures?.clinics_800m;
+  const parks = homeFeatures?.parks_800m;
+  const railM = homeFeatures?.rail_dist_m;
+  const rentConnected = mappedCells.some(cell => cell.features.rent != null);
+  const footfallConnected = mappedCells.some(cell => cell.features.footfall != null);
+  const recommendedCounts = shops.site?.features.shops_800m;
+  const cafés = recommendedCounts == null ? null : recommendedCounts.cafe ?? 0;
+  const shopRailM = shops.site?.features.rail_dist_m;
+  const [walk, older] = routes ?? [];
+  const graphSource = graph?.meta.source ?? "OpenStreetMap";
+  const accessSource = graphSource.startsWith("OpenStreetMap") ? "OpenStreetMap walking network" : graphSource;
+  const homeMetric = clinics != null && parks != null && railM != null;
+  const shopMetric = cafés != null && shopRailM != null && shops.peak != null && !!railStation;
+  const snapshots: Record<ChapterConfig["id"], Snapshot> = {
+    home: {
+      metric: cells === undefined || (cells !== null && graph === undefined) ? undefined : homeMetric
+        ? `${formatMetric.format(clinics)} ${clinics === 1 ? "clinic" : "clinics"} · ${formatMetric.format(parks)} ${parks === 1 ? "park" : "parks"}` : null,
+      context: <>
+        {homeMetric && <>Within 800 m of the {park?.name ?? "central Kuala Lumpur"} block · rail {formatMetric.format(railM)} m</>}
+        {!rentConnected && <span className="story-feed">Rent · <NotConnected /></span>}
+      </>,
+      source: cellSource(cells, ["clinics_800m", "parks_800m", "rail_dist_m"], "OpenStreetMap"),
+    },
+    shops: {
+      metric: cells === undefined || (cells !== null && graph === undefined) ? undefined : shopMetric
+        ? `${formatMetric.format(cafés)} ${cafés === 1 ? "café" : "cafés"} within 800 m` : null,
+      context: <>
+        {shopMetric && <>Near {railStation} · rail {formatMetric.format(shopRailM)} m · busiest block has {formatMetric.format(shops.peak!)}</>}
+        {!footfallConnected && <span className="story-feed">Footfall · <NotConnected /></span>}
+      </>,
+      source: cellSource(cells, ["shops_800m", "rail_dist_m"], "OpenStreetMap"),
+    },
+    care: {
+      metric: graph === undefined ? undefined : care.count == null ? null : `${formatMetric.format(care.count)} clinics & doctors`,
+      context: graph?.meta.hasPop65 ? "Clinics and doctors mapped on the regional walking network." : <>65+ population · <NotConnected /></>,
+      source: withBuildDate(graphSource.startsWith("OpenStreetMap") ? "OpenStreetMap" : graphSource, graph?.meta.built),
+    },
+    accesslens: {
+      metric: routes === undefined ? undefined : walk?.found && older?.found && park?.name
+        ? `${formatMetric.format(walk.totalDistanceM)} m → ${formatMetric.format(older.totalDistanceM)} m` : null,
+      context: walk?.found && older?.found && park?.name && `Walking vs older adult, same trip to ${park.name}`,
+      source: withBuildDate(accessSource, graph?.meta.built),
+    },
+  };
+
+  return <div className={`landing-story ${fontClassName}`}>
+    <StoryNav />
+    <div className="story-map" role="region" aria-label="Kuala Lumpur street map">
+      {showMap && <LazyCityMap cells={[]} valueKey="fit" palette={HOME_PALETTE} showColumns={false}
+        selectedCellId={null} is3d={false} centre={DEFAULT_REGION.centre} zoom={11.6}
+        interactive={false} showControls={false} showAttribution={false} onReady={setMap} journeyFeatures={features} />}
+    </div>
+    <main>
+      <div className="story-scenes" ref={story}>
+        <JourneyIntro region={cells} onMapChange={setFitMap} />
+        {CHAPTERS.map(chapter => <Chapter key={chapter.id} chapter={chapter} {...snapshots[chapter.id]} />)}
+        <small className="story-map-credit">
+          <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://openmaptiles.org">© OpenMapTiles</a> · <a href="https://openfreemap.org">OpenFreeMap</a>
+        </small>
+        {active && active !== "city" && <nav className="glass story-rail" aria-label="Chapters">
+          {CHAPTERS.map(chapter => <a key={chapter.id} className={`story-theme-${chapter.color}`}
+            href={`#chapter-${chapter.id}`} aria-current={active === chapter.id ? "location" : undefined}>
+            <span aria-hidden="true" />{chapter.name}
+          </a>)}
+        </nav>}
+      </div>
+      <StoryEnd />
+    </main>
   </div>;
 }

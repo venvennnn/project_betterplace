@@ -1,55 +1,31 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("BetterPlace smoke tests", () => {
-  test("front page shows the city journey and links to the existing tools", async ({ page }) => {
+  test("front page shows four compact chapters over one fixed city map", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: /Describe the life you want/i })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Describe your life. See where in the city fits." })).toBeVisible();
     const streetMap = page.getByRole("region", { name: "Kuala Lumpur street map" }).locator("canvas");
-    const waypoints = page.getByRole("navigation", { name: "Journey waypoints" });
-    await expect(streetMap).toHaveCount(1);
-    await expect(waypoints).toBeInViewport();
-    await expect(page.getByRole("group", { name: "Map layer" })).toHaveCount(0);
-    const guide = page.locator(".fit-guide");
-    await expect(guide.getByRole("heading", { name: /AI that listens/ })).toBeVisible();
-    await expect(guide.getByRole("link")).toHaveCount(4);
-    for (const title of ["Describe the life you want", "AI that listens", "Every question about where"]) {
-      await page.getByRole("heading", { name: new RegExp(title) }).scrollIntoViewIfNeeded();
+    await expect(streetMap).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.locator(".story-map")).toHaveCSS("position", "fixed");
+    await expect(page.locator(".story-chapter")).toHaveCount(4);
+    await expect(page.getByRole("navigation", { name: "Journey waypoints" })).toHaveCount(0);
+    await expect(page.locator("#chapter-sources")).toHaveCount(0);
+    await page.getByRole("button", { name: "Young family", exact: true }).click();
+    await expect(page.getByLabel("Your life, in a sentence")).toHaveValue(/Two school-age kids/);
+    await page.getByRole("link", { name: "Or explore the city" }).click();
+    const rail = page.getByRole("navigation", { name: "Chapters" });
+    await expect(rail.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "location");
+    for (const [name, href] of [["Shops", "/shops"], ["Care", "/care"], ["AccessLens", "/access"]]) {
+      await rail.getByRole("link", { name, exact: true }).click();
+      await expect(rail.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "location");
       await expect(streetMap).toBeInViewport({ ratio: 0.9 });
+      await expect(page.getByRole("link", { name: `Open ${name}`, exact: true })).toHaveAttribute("href", href);
     }
-    await page.goto("/#chapter-stay");
-    const handle = page.locator("#chapter-stay").getByRole("button", { name: "Move card" });
-    await expect(handle).toBeInViewport();
-    const before = (await handle.boundingBox())!;
-    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(before.x + before.width / 2 + 90, before.y + before.height / 2, { steps: 6 });
-    await page.mouse.up();
-    await expect.poll(async () => (await handle.boundingBox())!.x).toBeGreaterThan(before.x + 70);
-    await handle.press("Home");
-    await expect.poll(async () => (await handle.boundingBox())!.x).toBeCloseTo(before.x);
-    await expect(page.locator("[data-testid='city-map-canvas-host'] canvas")).toBeVisible();
-    for (const name of ["Where to stay", "Open a shop", "Walk freely", "Data sources"]) {
-      const link = waypoints.getByRole("link", { name: new RegExp(name) });
-      await link.click();
-      await expect(link).toHaveAttribute("aria-current", "location");
-    }
-    await waypoints.getByRole("link", { name: /Where to stay/ }).click();
-    const homeTabs = page.getByRole("tablist", { name: "Residential cells" });
-    const first = homeTabs.getByRole("tab").first();
-    await first.focus();
-    await first.press("ArrowRight");
-    await expect(homeTabs.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel", { name: /Cell B/ })).toBeVisible();
-    await waypoints.getByRole("link", { name: /Open a shop/ }).click();
-    await expect(page.getByRole("tabpanel", { name: "Café heatmap" })).toContainText("More cafés");
-    await page.getByRole("tab", { name: "Existing clusters" }).click();
-    await expect(page.getByRole("tabpanel", { name: "Existing clusters" })).toBeVisible();
-    await expect(page.locator(".journey")).not.toContainText(/data unavailable|not supplied|not yet connected/i);
-    const tools = page.getByRole("navigation", { name: "BetterPlace tools" });
-    await expect(tools.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
-    await expect(tools.getByRole("link", { name: "Care" })).toHaveAttribute("href", "/care");
-    await expect(tools.getByRole("link", { name: "Explore all products" })).toHaveAttribute("href", "/explore");
+    await expect(page.getByRole("heading", { name: "AI that listens. An engine that counts." })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Pricing" }).locator("article")).toHaveCount(2);
+    await expect(page.getByRole("navigation", { name: "Attribution" }).getByRole("link", { name: "Methodology" })).toHaveAttribute("href", "/methodology");
   });
 
   test("neighbourhood intake asks a follow-up before applying fit", async ({ page }) => {
@@ -76,34 +52,24 @@ test.describe("BetterPlace smoke tests", () => {
     await page.getByLabel(/Distance to rail station/).fill("95");
     await page.getByRole("button", { name: "Show my fit" }).click();
     await expect(page.getByRole("heading", { name: "Your best matches" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Your best matches" }).getByRole("cell", { name: /OpenStreetMap/ })).toBeVisible();
+    const results = page.getByRole("region", { name: "Your best matches" });
+    await results.getByText("See source data", { exact: true }).click();
+    await expect(results.getByRole("cell", { name: /OpenStreetMap/ })).toBeVisible();
     const nextArea = page.getByRole("button", { name: /^Area 2/ });
     await nextArea.click();
     await expect(nextArea).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("front page product links open the app pages and share their header", async ({ page }) => {
+  test("front page product links open the existing app pages", async ({ page }) => {
+    test.setTimeout(60_000);
     const products = page.getByRole("navigation", { name: "Products" });
     for (const [label, path] of [
-      ["Where to stay", "/home"],
-      ["Open a shop", "/shops"],
-      ["Care", "/care"],
-      ["Walk freely", "/access"],
-      ["Data sources", "/methodology"],
+      ["Home", "/home"], ["Shops", "/shops"], ["Care", "/care"], ["AccessLens", "/access"], ["Data", "/methodology"],
     ]) {
       await page.goto("/");
       await products.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(products.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
-    }
-    for (const [chapter, link, path] of [
-      ["stay", "Open BetterPlace Home", "/home"],
-      ["coffee", "Open BetterPlace Shops", "/shops"],
-    ]) {
-      await page.goto(`/#chapter-${chapter}`);
-      await page.getByRole("link", { name: link, exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(page.locator("[data-testid='city-map-canvas-host'] canvas")).toBeVisible();
+      await expect(products.locator('[aria-current="page"]')).toHaveAttribute("href", path);
     }
   });
 

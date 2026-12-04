@@ -8,6 +8,7 @@ const paths = {
   data: "M5 5h14v14H5zM8 9h8m-8 3h8m-8 3h5",
   grip: "M4 9h16M4 15h16",
   arrow: "M4 12h15m-6-6 6 6-6 6",
+  microphone: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 7v1a6 6 0 0 0 12 0v-1m-6 7v4m-3 0h6",
   replay: "M4 10a8 8 0 1 1 1 7M4 5v5h5",
 } as const;
 

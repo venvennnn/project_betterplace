@@ -169,6 +169,7 @@ export interface CityMapProps {
   className?: string;
   interactive?: boolean;
   showControls?: boolean;
+  showAttribution?: boolean;
   onReady?: (map: import("maplibre-gl").Map | null) => void;
   journeyFeatures?: GeoJSON.FeatureCollection;
 }

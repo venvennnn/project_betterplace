@@ -1,102 +1,93 @@
-import type { BarrierReport, FeatureKey, H3Cell, PedestrianGraph, RegionCells } from "@/contracts";
-import { computeFit } from "@/engine/fit";
-import { HOME_PRESETS } from "@/engine/homePresets";
-import { haversineMeters, type RouteResult } from "@/engine/routing/dijkstra";
+import { cellToBoundary } from "h3-js";
+import type { FeatureKey, H3Cell, PedestrianGraph, RegionCells } from "@/contracts";
+import { CARE_POI_KINDS } from "@/engine/care";
+import { haversineMeters } from "@/engine/routing/dijkstra";
 import { rankShopSites } from "@/engine/shops";
-import type { RegionPoi } from "@/lib/regionData";
 
-/** Score bands the landing compares: a strong, a middling and a weak block. */
-export const HOME_BANDS = [80, 70, 50] as const;
+export type Coordinate = [number, number];
+export type Bounds = [Coordinate, Coordinate];
 
-export function selectHomeCells(cells: H3Cell[], centre: readonly [number, number]) {
-  const preset = HOME_PRESETS[0]!;
-  const scored = cells
-    .map(cell => ({ cell, fit: computeFit(cell.features, preset.weights, preset.hardLimits), distance: haversineMeters(...centre, ...cell.centre) }))
-    .filter(item => item.distance <= 4000)
-    .sort((a, b) => a.distance - b.distance || a.cell.h3.localeCompare(b.cell.h3));
-  // The nearest cell whose fit falls in each band (80s, 70s, 50s).
-  const banded = HOME_BANDS.map(band => scored.find(({ fit }) => fit.score != null && fit.score >= band && fit.score < band + 10));
-  if (banded.every(item => item !== undefined)) return banded.map(({ cell, fit }) => ({ cell, fit }));
-  return fallbackHomeCells(scored.filter(item => item.distance <= 1200));
+export const formatMetric = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+
+export function withBuildDate(source: string, built?: string) {
+  return built ? `${source} · built ${built.slice(0, 10)}` : source;
 }
 
-function fallbackHomeCells(nearby: { cell: H3Cell; fit: ReturnType<typeof computeFit> }[]) {
-  const ranked = nearby
-    .map(({ cell, fit }) => ({ cell, fit }))
-    .sort((a, b) => (b.fit.score ?? -1) - (a.fit.score ?? -1) || a.cell.h3.localeCompare(b.cell.h3));
-  const [top, ...others] = ranked;
-  if (!top) return [];
-  const improvement = (item: typeof top) => Math.max(0, ...top.fit.usedFeatures.map(feature => {
-    const a = item.fit.subScores[feature];
-    const b = top.fit.subScores[feature];
-    return a != null && b != null ? a - b : 0;
+export function cellSource(data: RegionCells | null | undefined, keys: FeatureKey[], fallback: string) {
+  const sources = new Set(keys.flatMap(key => {
+    const source = data?.meta.sources[key];
+    return source && source.grain !== "unavailable" ? [source.source] : [];
   }));
-  const tradeoff = [...others].sort((a, b) => improvement(b) - improvement(a)
-    || a.cell.h3.localeCompare(b.cell.h3))[0];
-  const lower = others.find(item => item !== tradeoff && (item.fit.score ?? -1) < (top.fit.score ?? -1))
-    ?? others.find(item => item !== tradeoff);
-  return [top, tradeoff, lower].filter(item => item !== undefined);
+  return withBuildDate(Array.from(sources).join(" · ") || fallback, data?.meta.built);
 }
 
-/** Below 60 a block is a poor fit for the preset, shown in red. */
-export const isPoorFit = (score: number | null) => score != null && score < 60;
-
-export function selectShops(cells: H3Cell[]) {
-  const ordered = [...cells].sort((a, b) => a.h3.localeCompare(b.h3));
-  return {
-    site: rankShopSites(ordered, { tags: ["cafe"], nearTransit: true, forOlderCustomers: false })
-      .find(site => site.score !== null),
-    clusters: ordered.filter(cell => (cell.features.shops_800m?.cafe ?? 0) > 0)
-      .sort((a, b) => (b.features.shops_800m?.cafe ?? 0) - (a.features.shops_800m?.cafe ?? 0)).slice(0, 4),
-  };
-}
-
-export function shopBadge(population: number | null) {
-  return population == null ? "Fewest cafés near transit" : "Recommended site";
-}
-
-export function nearestPoi(pois: RegionPoi[], centre: [number, number], kinds: string[]) {
-  let nearest: RegionPoi | undefined;
+export function nearestBlock(cells: H3Cell[], centre: Coordinate) {
+  let closest: H3Cell | undefined;
   let distance = Infinity;
-  for (const poi of pois) {
-    if (!kinds.includes(poi.kind)) continue;
-    const candidate = haversineMeters(...centre, poi.lng, poi.lat);
+  for (const cell of cells) {
+    const candidate = haversineMeters(...centre, ...cell.centre);
+    if (candidate < distance || (candidate === distance && cell.h3 < (closest?.h3 ?? ""))) {
+      closest = cell;
+      distance = candidate;
+    }
+  }
+  return closest;
+}
+
+export function shopData(cells: H3Cell[]) {
+  const site = rankShopSites(cells, { tags: ["cafe"], nearTransit: true, forOlderCustomers: false })
+    .find(result => result.score !== null)?.cell;
+  const caféCells = cells.flatMap(cell => cell.features.shops_800m == null ? [] : [{
+    cell,
+    count: cell.features.shops_800m.cafe ?? 0,
+  }]);
+  const peak = caféCells.length ? Math.max(...caféCells.map(({ count }) => count)) : null;
+  return { site, caféCells, peak };
+}
+
+export function nearestRailStation(graph: PedestrianGraph | null | undefined, centre: Coordinate | undefined) {
+  if (!graph || !centre) return undefined;
+  let nearest: string | null | undefined;
+  let distance = Infinity;
+  for (const poi of graph.pois) {
+    if (poi.kind !== "rail_station") continue;
+    const coordinates = graph.nodes[poi.node];
+    if (!coordinates) continue;
+    const candidate = haversineMeters(...centre, ...coordinates);
     if (candidate < distance) {
-      nearest = poi;
+      nearest = poi.name;
       distance = candidate;
     }
   }
   return nearest;
 }
 
-export function routeFacts(
-  graph: PedestrianGraph,
-  route: RouteResult,
-  shortest: RouteResult | null,
-  reports: BarrierReport[],
-) {
-  // Route steps are in the same order as the traversed graph edges.
-  const routeIds = new Set(route.edgeIds);
-  const routeEdges = graph.edges.filter(edge => routeIds.has(edge.id));
-  const shortestIds = new Set(shortest?.edgeIds);
-  const unknownDistance = routeEdges.reduce((sum, edge) => sum + (!edge.surface?.trim() ? edge.len : 0), 0);
+export function careData(graph: PedestrianGraph | null | undefined) {
+  const sites = graph?.pois.filter(poi => CARE_POI_KINDS.includes(poi.kind));
   return {
-    steps: route.steps.filter(step => step.steps).length,
-    unknownSurfacePct: route.totalDistanceM ? Math.min(100, 100 * unknownDistance / route.totalDistanceM) : 0,
-    barriersOnRoute: reports.filter(report => report.status === "reviewed" && report.edge_id && routeIds.has(report.edge_id)).length,
-    avoided: reports.filter(report => report.status === "reviewed" && report.edge_id
-      && shortestIds.has(report.edge_id) && !routeIds.has(report.edge_id)).length,
-    routeEdges,
+    count: sites?.filter(poi => poi.kind === "clinic" || poi.kind === "doctors").length ?? null,
+    coordinates: sites?.flatMap(poi => graph?.nodes[poi.node] ? [graph.nodes[poi.node]!] : []) ?? [],
   };
 }
 
-export function connectedSources(data: RegionCells) {
-  return (Object.entries(data.meta.sources) as [FeatureKey, NonNullable<RegionCells["meta"]["sources"][FeatureKey]>][])
-    .map(([feature, provenance]) => ({
-      feature, provenance,
-      connected: data.cells.some(cell => {
-        const value = cell.features[feature];
-        return value != null && (typeof value !== "object" || Object.keys(value).length > 0);
-      }),
-    }));
+export function boundsOf(points: Coordinate[]): Bounds | undefined {
+  if (!points.length) return undefined;
+  let [west, south] = points[0]!;
+  let [east, north] = points[0]!;
+  for (const [lng, lat] of points) {
+    west = Math.min(west, lng);
+    south = Math.min(south, lat);
+    east = Math.max(east, lng);
+    north = Math.max(north, lat);
+  }
+  return [[west, south], [east, north]];
+}
+
+export function blockPolygon(h3: string, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature<GeoJSON.Polygon> {
+  const ring = cellToBoundary(h3, true);
+  return { type: "Feature", properties, geometry: { type: "Polygon", coordinates: [ring] } };
+}
+
+export function mapPoint(coordinates: Coordinate, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature<GeoJSON.Point> {
+  return { type: "Feature", properties, geometry: { type: "Point", coordinates } };
 }

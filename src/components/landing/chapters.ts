@@ -1,10 +1,31 @@
 export const CHAPTERS = [
-  { id: "city", label: "City", centre: [101.705, 3.154], zoom: 11.6, pitch: 0, bearing: 0 },
-  { id: "stay", label: "Where to stay", centre: [101.7176, 3.1563], zoom: 16.3, pitch: 58, bearing: -24 },
-  { id: "coffee", label: "Open a shop", centre: [101.68, 3.10], zoom: 11.2, pitch: 12, bearing: 0 },
-  { id: "routes", label: "Walk freely", centre: [101.7136, 3.1563], zoom: 16.4, pitch: 0, bearing: 0 },
-  { id: "sources", label: "Data sources", centre: [101.7118, 3.1578], zoom: 14.2, pitch: 54, bearing: -16 },
+  {
+    id: "home", number: "01", name: "Home", color: "teal", href: "/home", previousAnchor: "chapter-stay",
+    title: "Same park. Different blocks.",
+    body: "Compare clinics, parks, transit and air for the life you described.",
+    zoom: 16, pitch: 52, bearing: -22,
+  },
+  {
+    id: "shops", number: "02", name: "Shops", color: "amber", href: "/shops", previousAnchor: "chapter-coffee",
+    title: "Open where the gap is, not the hype.",
+    body: "See where cafés crowd together, and where people live with nobody serving them.",
+    zoom: 13.6, pitch: 22, bearing: 0,
+  },
+  {
+    id: "care", number: "03", name: "Care", color: "purple", href: "/care",
+    title: "Who can’t reach care?",
+    body: "Map every clinic, see who is cut off, and test where a new one would help most.",
+    zoom: 12.2, pitch: 0, bearing: 0,
+  },
+  {
+    id: "accesslens", number: "04", name: "AccessLens", color: "orange", href: "/access", previousAnchor: "chapter-routes",
+    title: "The same trip, for every body.",
+    body: "Compare wheelchair, pram and older-adult routes around reported barriers.",
+    zoom: 17.5, pitch: 0, bearing: 0,
+  },
 ] as const;
 
-export const ROUTE_ORIGINS = ["osm:node/5391966854", "osm:way/1154972677"] as const;
+export type ChapterConfig = typeof CHAPTERS[number];
+export type StoryScreen = "city" | ChapterConfig["id"];
+export const ROUTE_ORIGIN = "osm:node/5391966854";
 export const ROUTE_DESTINATION = "osm:way/10590000";
