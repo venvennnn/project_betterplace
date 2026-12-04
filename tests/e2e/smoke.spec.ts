@@ -5,6 +5,16 @@ test.describe("BetterPlace smoke tests", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: /Where to live/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Explore Kuala Lumpur" })).toBeVisible();
+    const handle = page.locator("#chapter-city").getByRole("button", { name: "Move card" });
+    const before = (await handle.boundingBox())!;
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 90, before.y + before.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await handle.boundingBox())!.x).toBeGreaterThan(before.x + 70);
+    await handle.press("Home");
+    await expect.poll(async () => (await handle.boundingBox())!.x).toBeCloseTo(before.x);
     await expect(page.locator("[data-testid='city-map-canvas-host'] canvas")).toBeVisible();
     const waypoints = page.getByRole("navigation", { name: "Journey waypoints" });
     for (const name of ["Where to stay", "Open a shop", "Walk freely", "Data sources"]) {

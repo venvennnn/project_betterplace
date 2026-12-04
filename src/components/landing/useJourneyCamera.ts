@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { GeoJSONSource, Map } from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { JOURNEY_PROGRESS_ID } from "@/components/cityMapLayers";
 import { haversineMeters } from "@/engine/routing/dijkstra";
 import { CHAPTERS } from "./chapters";
@@ -8,19 +8,19 @@ type Coordinate = [number, number];
 type Walker = { coordinates: Coordinate[]; speed: number; pauses: Coordinate[] };
 
 export function useJourneyCamera(
-  map: Map | null,
+  map: MapLibreMap | null,
   stage: RefObject<HTMLDivElement | null>,
   interactive: boolean,
   walker: Walker | null,
   homeCentre?: Coordinate,
-  routeCentre?: Coordinate,
+  routeBounds?: [Coordinate, Coordinate],
   shopCentre?: Coordinate,
 ) {
   const [active, setActive] = useState(0);
   const walkerRef = useRef(walker);
   walkerRef.current = walker;
-  const focusRef = useRef({ homeCentre, routeCentre, shopCentre });
-  focusRef.current = { homeCentre, routeCentre, shopCentre };
+  const focusRef = useRef({ homeCentre, routeBounds, shopCentre });
+  focusRef.current = { homeCentre, routeBounds, shopCentre };
   useEffect(() => {
     const chapters = CHAPTERS.map(chapter => document.getElementById(`chapter-${chapter.id}`));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,10 +29,48 @@ export function useJourneyCamera(
     let last = 0;
     let activeChapter = -1;
     let previousCentre: readonly [number, number] | undefined;
-    const cameraCentre = (index: number) => (
-      index === 1 ? focusRef.current.homeCentre : index === 2 ? focusRef.current.shopCentre : index === 3 ? focusRef.current.routeCentre : undefined
-    ) ?? CHAPTERS[index]!.centre;
-    const cameraZoom = (index: number) => index === 2 && focusRef.current.shopCentre ? 14.1 : CHAPTERS[index]!.zoom;
+    let restartAt = 0;
+    type Target = { centre: readonly [number, number]; zoom: number };
+    const framedTargets = new Map<number, { key: string; target: Target }>();
+    function cameraTarget(index: number): Target {
+      const chapter = CHAPTERS[index]!;
+      const selection = focusRef.current;
+      const centre = index === 1 ? selection.homeCentre : index === 2 ? selection.shopCentre : undefined;
+      const zoom = index === 2 && selection.shopCentre ? 14.1 : chapter.zoom;
+      const fallback = { centre: centre ?? chapter.centre, zoom };
+      if (!map || (index !== 2 && index !== 3)) return fallback;
+
+      const card = chapters[index]?.querySelector(".journey-card")?.getBoundingClientRect();
+      const viewport = map.getContainer().getBoundingClientRect();
+      const mobile = viewport.width <= 680;
+      const margin = mobile ? 24 : 50;
+      const cardOnLeft = !card || card.left + card.width / 2 <= viewport.left + viewport.width / 2;
+      const cardBelow = !card || card.top + card.height / 2 >= viewport.top + viewport.height / 2;
+      const horizontalInset = card ? Math.min(viewport.width * 0.7,
+        (cardOnLeft ? card.right - viewport.left : viewport.right - card.left) + margin) : margin;
+      const verticalInset = card ? Math.min(viewport.height * 0.7, card.height + 76) : margin;
+      const padding = {
+        left: !mobile && cardOnLeft ? horizontalInset : margin,
+        right: !mobile && !cardOnLeft ? horizontalInset : margin,
+        bottom: mobile && cardBelow ? verticalInset : 58,
+        top: mobile && !cardBelow ? verticalInset : margin,
+      };
+      const [lng, lat] = fallback.centre;
+      const bounds: [Coordinate, Coordinate] | undefined = index === 3 ? selection.routeBounds
+        : [[lng - 0.001, lat - 0.001], [lng + 0.001, lat + 0.001]];
+      if (!bounds) return fallback;
+      const key = JSON.stringify([bounds, zoom, viewport.width, viewport.height, padding]);
+      const cached = framedTargets.get(index);
+      if (cached?.key === key) return cached.target;
+      const camera = map.cameraForBounds(bounds, { padding, maxZoom: index === 3 ? 17.7 : zoom, bearing: 0 });
+      const framedCentre = camera?.center;
+      const target = {
+        centre: framedCentre && "toArray" in framedCentre ? framedCentre.toArray() : fallback.centre,
+        zoom: camera?.zoom ?? zoom,
+      };
+      framedTargets.set(index, { key, target });
+      return target;
+    }
     let segment = 1;
     let travelled = 0;
     let pausedUntil = 0;
@@ -59,11 +97,11 @@ export function useJourneyCamera(
       }
       if (map && !interactive) {
         if (reduced.matches) {
-          const centre = cameraCentre(best);
+          const { centre, zoom } = cameraTarget(best);
           if (changed || previousCentre !== centre) {
             previousCentre = centre;
             const target = CHAPTERS[best]!;
-            map.jumpTo({ center: [...centre], zoom: cameraZoom(best), pitch: target.pitch, bearing: target.bearing });
+            map.jumpTo({ center: [...centre], zoom, pitch: target.pitch, bearing: target.bearing });
           }
         } else {
           const right = centres.findIndex(centre => centre >= focus);
@@ -71,8 +109,11 @@ export function useJourneyCamera(
           const after = right < 0 ? before : right;
           const start = CHAPTERS[before]!;
           const end = CHAPTERS[after]!;
-          const startCentre = cameraCentre(before);
-          const endCentre = cameraCentre(after);
+          const routeFramed = best === 3 && !!focusRef.current.routeBounds;
+          const startCamera = cameraTarget(routeFramed ? best : before);
+          const endCamera = cameraTarget(routeFramed ? best : after);
+          const startCentre = startCamera.centre;
+          const endCentre = endCamera.centre;
           const progress = before === after ? 0 : (focus - centres[before]!) / (centres[after]! - centres[before]!);
           const dwell = Math.max(0, Math.min(1, (progress - 0.2) / 0.6));
           const blend = dwell * dwell * (3 - 2 * dwell);
@@ -81,9 +122,9 @@ export function useJourneyCamera(
           const { lng, lat } = map.getCenter();
           map.jumpTo({
             center: [damp(lng, startCentre[0], endCentre[0]), damp(lat, startCentre[1], endCentre[1])],
-            zoom: damp(map.getZoom(), cameraZoom(before), cameraZoom(after)),
-            pitch: damp(map.getPitch(), start.pitch, end.pitch),
-            bearing: damp(map.getBearing(), start.bearing, end.bearing),
+            zoom: damp(map.getZoom(), startCamera.zoom, endCamera.zoom),
+            pitch: damp(map.getPitch(), routeFramed ? 0 : start.pitch, routeFramed ? 0 : end.pitch),
+            bearing: damp(map.getBearing(), routeFramed ? 0 : start.bearing, routeFramed ? 0 : end.bearing),
           });
         }
       }
@@ -94,12 +135,19 @@ export function useJourneyCamera(
         previousWalker = currentWalker;
         segment = 1;
         travelled = 0;
-        pausedUntil = 0;
+        pausedUntil = now + 450;
+        restartAt = 0;
         drawn = 0;
         progressSource?.setData({ type: "FeatureCollection", features: [] });
       }
       if (currentWalker && progressSource && now - drawn > 35 && now >= pausedUntil) {
         const { coordinates, speed, pauses } = currentWalker;
+        if (restartAt && now >= restartAt) {
+          segment = 1;
+          travelled = 0;
+          restartAt = 0;
+          drawn = 0;
+        }
         const elapsed = drawn ? Math.min(0.1, (now - drawn) / 1000) : dt;
         travelled += elapsed * speed * 24;
         let from = coordinates[segment - 1];
@@ -130,7 +178,10 @@ export function useJourneyCamera(
               { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...coordinates.slice(0, segment), position] } },
             ],
           });
-          if (t === 1) segment = coordinates.length;
+          if (t === 1) {
+            segment = coordinates.length;
+            restartAt = now + 1600;
+          }
           drawn = now;
         }
       }

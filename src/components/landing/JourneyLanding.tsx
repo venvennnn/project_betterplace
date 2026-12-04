@@ -8,6 +8,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/AppShell";
 import LazyCityMap from "@/components/LazyCityMap";
 import ProvenanceTable, { formatFeatureValue } from "@/components/ProvenanceTable";
+import DraggableJourneyCard from "./DraggableJourneyCard";
 import { JourneyIcon } from "@/components/icons";
 import { runRoutingWorker } from "@/engine/routing/client";
 import { type RouteResult } from "@/engine/routing/dijkstra";
@@ -22,6 +23,8 @@ import { useJourneyCamera } from "./useJourneyCamera";
 import "./journey.css";
 
 const REGION = DEFAULT_REGION;
+const CITY_NAME = "Kuala Lumpur";
+const WAYPOINT_ICONS = ["map", "home", "shop", "walk", "data"] as const;
 const PROFILES = [...Object.values(MOBILITY_PRESETS), SHORTEST_WALK_PROFILE];
 const HOME_FEATURES = ["rail_dist_m", "clinics_800m", "parks_800m", "air_temp_c", "pm25"] as const;
 const EMPTY_CELLS: H3Cell[] = [];
@@ -211,7 +214,7 @@ export default function JourneyLanding() {
       : profile.id === "older_adult" && bundle ? routeBenches.map(poi => bundle.graph.nodes[poi.node]!) : [],
   } : null, [route, profile, stepPoints, routeBenches, bundle, replay]);
 
-  const routeCentre = useMemo((): Coordinate | undefined => {
+  const routeBounds = useMemo((): [Coordinate, Coordinate] | undefined => {
     if (!route?.found || !route.coordinates.length) return;
     let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
     for (const [lng, lat] of route.coordinates) {
@@ -220,9 +223,9 @@ export default function JourneyLanding() {
       south = Math.min(south, lat);
       north = Math.max(north, lat);
     }
-    return [(west + east) / 2, (south + north) / 2];
+    return [[west, south], [east, north]];
   }, [route]);
-  const active = useJourneyCamera(map, stage, interactive, walker, chosen?.cell.centre, routeCentre, shopTab === 2 ? site?.centre : undefined);
+  const active = useJourneyCamera(map, stage, interactive, walker, chosen?.cell.centre, routeBounds, shopTab === 2 ? site?.centre : undefined);
   const compareRoute = shortest?.found && route?.found
     && (shortest.edgeIds.length !== route.edgeIds.length || shortest.edgeIds.some((id, index) => route.edgeIds[index] !== id));
   const journeyFeatures = useMemo((): GeoJSON.FeatureCollection => {
@@ -240,9 +243,13 @@ export default function JourneyLanding() {
         features.push(...cafeHeat);
         for (const poi of cafePois) if (shopTab === 1 && clusters.has(poi.h3)) features.push(point([poi.lng, poi.lat], SITE_COLOR, poi.name));
       }
-      if (site && shopTab !== 1) {
-        for (const h3 of gridDisk(site.h3, 1)) features.push(polygon(h3, SITE_COLOR));
-        features.push(point(site.centre, SITE_COLOR));
+      if (site) {
+        if (shopTab !== 1) for (const h3 of gridDisk(site.h3, 1)) features.push(polygon(h3, SITE_COLOR));
+        features.push({
+          type: "Feature",
+          properties: { recommended: true, name: "Recommended café site" },
+          geometry: { type: "Point", coordinates: site.centre },
+        });
       }
     }
     if (active === 3 && route?.found && bundle) {
@@ -267,7 +274,7 @@ export default function JourneyLanding() {
 
   const chapter = CHAPTERS[active]!;
   const place = active === 1 ? chosen?.cell.h3
-    : active === 2 ? (shopTab === 2 ? site?.h3 : REGION.name) : active === 3 ? endpoints[0]?.name : REGION.name;
+    : active === 2 ? (shopTab === 2 ? site?.h3 : CITY_NAME) : active === 3 ? endpoints[0]?.name : CITY_NAME;
   const source = resources?.cells?.meta;
   const shopsSource = source?.sources.shops_800m;
   const hasMeteo = sources.some(item => item.connected && (item.feature === "air_temp_c" || item.feature === "pm25"));
@@ -285,27 +292,37 @@ export default function JourneyLanding() {
           <div className="journey-place">{place ?? chapter.label}</div>
           <nav className="journey-waypoints" aria-label="Journey waypoints">
             {CHAPTERS.map((section, index) => <a href={`#chapter-${section.id}`} key={section.id}
-              aria-current={active === index ? "location" : undefined}>{String(index).padStart(2, "0")} {section.label}</a>)}
+              aria-current={active === index ? "location" : undefined} aria-label={section.label} title={section.label}>
+              <JourneyIcon kind={WAYPOINT_ICONS[index]!} />
+            </a>)}
           </nav>
         </div>
         <div className="journey-chapters">
           <section id="chapter-city" className="journey-scene">
-            <div className="journey-card journey-hero">
-              <p className="journey-kicker">BetterPlace · {REGION.name.toUpperCase()} · One living map</p>
+            <DraggableJourneyCard className="journey-hero">
+              <p className="journey-kicker">BetterPlace · {CITY_NAME.toUpperCase()} · One living map</p>
               <h1>Where to live.<br/>Where to open a shop.<br/>How to get there.</h1>
               <p>Most maps only draw roads. BetterPlace brings together the data that shapes where we live, work, and move.</p>
-              <a href="#chapter-stay" className="btn btn-primary">Explore {REGION.name} <JourneyIcon kind="down" /></a>
+              <a href="#chapter-stay" className="btn btn-primary">Explore {CITY_NAME} <JourneyIcon kind="down" /></a>
               <div className="journey-grid">
-                <div><a href="#chapter-stay">Where to stay</a><Link href="/home">Open Home</Link></div>
-                <div><a href="#chapter-coffee">Open a shop</a><Link href="/shops">Open Shops</Link></div>
-                <div><Link href="/care">Care · on the Care page</Link></div>
-                <div><a href="#chapter-routes">Walk freely</a><Link href="/access">Open AccessLens</Link></div>
+                {([
+                  ["/home", "home", "Home", "Neighbourhood fit"],
+                  ["/shops", "shop", "Shops", "Café opportunities"],
+                  ["/care", "care", "Care", "Care access"],
+                  ["/access", "walk", "AccessLens", "Step-free routes"],
+                ] as const).map(([href, icon, label, description]) => (
+                  <Link href={href} key={href} className={`journey-shortcut journey-shortcut-${icon}`}>
+                    <span className="journey-shortcut-icon"><JourneyIcon kind={icon} /></span>
+                    <span><strong>{label}</strong><small>{description}</small></span>
+                    <JourneyIcon kind="arrow" />
+                  </Link>
+                ))}
               </div>
-            </div>
+            </DraggableJourneyCard>
           </section>
 
           <section id="chapter-stay" className="journey-scene">
-            <div className="journey-card journey-home">
+            <DraggableJourneyCard className="journey-home">
               <p className="journey-kicker">Where to stay</p>
               <h2>Same park. Different blocks. Very different lives.</h2>
               <p>Compare nearby blocks using the family fit preset, with access to parks, clinics and transit shown alongside air quality.</p>
@@ -319,11 +336,11 @@ export default function JourneyLanding() {
                   </div>
                 </Tabs>}
               <Link href="/home">Open BetterPlace Home</Link>
-            </div>
+            </DraggableJourneyCard>
           </section>
 
           <section id="chapter-coffee" className="journey-scene">
-            <div className="journey-card journey-shops">
+            <DraggableJourneyCard className="journey-shops">
               <p className="journey-kicker">Open a shop</p>
               <h2>Don’t open where the hype is. Open where the gap is.</h2>
               <p>Compare mapped café clusters with a site selected for low competition and nearby transit.</p>
@@ -331,14 +348,14 @@ export default function JourneyLanding() {
                 <Tabs id="Shop views" options={["Café heatmap", "Existing clusters", site ? shopBadge(site.features.population) : "Site recommendation"]} selected={shopTab} onChange={setShopTab}>
                   <div className="journey-detail">
                     {shopTab !== 2 && <>
-                      {resources.pois && <p>{format(cafePois.length)} cafés mapped in {REGION.name}</p>}
+                      {resources.pois && <p>{format(cafePois.length)} cafés mapped in {CITY_NAME}</p>}
                       <p className="journey-heat-legend"><span>Fewer cafés</span><span aria-hidden="true" /><span>More cafés</span></p>
                       {shopTab === 1 && <ul>{shops.clusters.map(cell => <li key={cell.h3}>{cell.h3} · {format(cell.features.shops_800m?.cafe ?? 0)} nearby cafés</li>)}</ul>}
                       <Source name={shopsSource?.source} date={shopsSource?.date} />
                       <Source name={resources.pois?.meta.source} date={resources.pois?.meta.built} />
                     </>}
                     {shopTab !== 1 && (site ? <>
-                      <h3>{shopBadge(site.features.population)}</h3>
+                      <h3><span className="journey-site-key" aria-hidden="true" />Recommended café site</h3>
                       <p>{shops.site?.reason}</p>
                       <dl className="journey-metrics">
                         {site.features.rail_dist_m != null && <div><dt>Nearest rail</dt><dd>{formatFeatureValue("rail_dist_m", site.features.rail_dist_m)}{siteRail?.name && ` · ${siteRail.name}`}</dd></div>}
@@ -349,11 +366,11 @@ export default function JourneyLanding() {
                   </div>
                 </Tabs>}
               <Link href="/shops">Open BetterPlace Shops</Link>
-            </div>
+            </DraggableJourneyCard>
           </section>
 
           <section id="chapter-routes" ref={routeChapter} className="journey-scene">
-            <div className="journey-card journey-routes">
+            <DraggableJourneyCard className="journey-routes">
               <p className="journey-kicker">Walk freely</p>
               <h2>The same trip can feel very different.</h2>
               <p>Switch profiles to see how mapped streets and reviewed barriers shape the route.</p>
@@ -369,16 +386,16 @@ export default function JourneyLanding() {
                   ? <><RouteCard profile={profile} route={route} shortest={shortest} graph={bundle.graph} reports={bundle.reports} reportsAvailable={bundle.reportsAvailable} />
                     {routeBenches.length > 0 && <p>Mapped benches along the route · {routeBenches.length}</p>}
                     {compareRoute && <p className="journey-source">Blue · selected route. Dashed gray · shortest walk.</p>}
-                    {route.found && <button type="button" className="btn btn-secondary journey-replay" onClick={() => setReplay(value => value + 1)}>Replay route</button>}</>
+                    {route.found && <button type="button" className="btn btn-secondary journey-replay" aria-label="Replay route" title="Replay route" onClick={() => setReplay(value => value + 1)}><JourneyIcon kind="replay" /></button>}</>
                   : routeFailed || (bundle && endpoints.some(endpoint => !endpoint))
                     ? <Link href="/access">Plan a trip in AccessLens</Link> : bundle === null ? null : <Loading />}</div>
               </Tabs>
               <div className="journey-links"><Link href="/access">Open AccessLens</Link><Link href="/care">Open BetterPlace Care</Link><Link href="/report">Report a barrier</Link></div>
-            </div>
+            </DraggableJourneyCard>
           </section>
 
           <section id="chapter-sources" className="journey-scene">
-            <div className="journey-card">
+            <DraggableJourneyCard>
               <p className="journey-kicker">Data sources</p>
               <h2>Open data, clear limits.</h2>
               <p>If a number isn’t in the data, we mark it excluded.</p>
@@ -396,7 +413,7 @@ export default function JourneyLanding() {
                 </button>
                 <Link href="/methodology">Open methodology</Link>
               </div>
-            </div>
+            </DraggableJourneyCard>
           </section>
         </div>
       </div>
